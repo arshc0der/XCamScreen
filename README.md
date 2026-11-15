@@ -61,6 +61,13 @@ Designed for **teachers, gamers, content creators, professionals, and students**
 * 🎚 Adjustable resolution, FPS & bitrate
 * 📂 Automatic file saving to selected folder
 * 🔐 **100% offline recording — no cloud uploads, no tracking**
+* 🎬 Quality presets (720p → 4K), auto bitrate, 48 kHz stereo AAC audio (128/192/320 kbps)
+* ⏱ 3-2-1 countdown, live file size / free-disk monitor, low-disk protection
+* ⌨ Shortcuts: **F9** record · **F10** photo · **F11** fullscreen · **F1** help
+* 💾 Remembers your devices and settings; choose your own output folder
+* 🫥 Hides itself while recording the screen; webcam/mic hot-plug support
+
+See [CHANGELOG.md](CHANGELOG.md) for everything new in 2.0.
 
 ---
 
@@ -103,7 +110,8 @@ git clone https://github.com/arshc0der/XCamScreen.git
 cd XCamScreen
 ```
 
-> Requires **Qt 6 Multimedia**, **C++ compiler**, and **CMake / qmake**
+> Requires **Qt 6.8 or newer** (Widgets + Multimedia + FFmpeg backend), a C++17 compiler and **qmake**.
+> Open `camera.pro` in Qt Creator and build, or run `qmake camera.pro && make`.
 
 ---
 

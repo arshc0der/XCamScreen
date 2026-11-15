@@ -146,3 +146,20 @@ XCamScreen is built to be fast, offline, and easy to use — so you can record a
 
 ---
 
+
+---
+
+## 🆕 **New in 2.0**
+
+| Feature | Where |
+| ------- | ----- |
+| Quality presets | **Recording → Quality Preset** |
+| Audio quality (128 / 192 / 320 kbps) | **Recording → Audio Quality** |
+| Countdown before recording | **Recording → Countdown Before Recording** |
+| Hide window while recording screen | **Recording → Hide Window While Recording Screen** |
+| Choose where files are saved | **File → Choose Output Folder…** |
+| Microphone volume | Slider at the bottom right of the window |
+
+**Keyboard shortcuts:** `F9` start/stop · `F10` photo · `F11` fullscreen · `Ctrl+O` open folder · `F1` help
+
+**Camera bubble (Cam + Screen):** drag to move, scroll the mouse wheel to resize, double-click to switch between square and circle. Only the *Floating* bubble is captured in the video — XCamScreen switches to it automatically when you press record.
