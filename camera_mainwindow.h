@@ -8,6 +8,8 @@
 #include <QCamera>
 #include <QCameraFormat>
 #include <QScreenCapture>
+#include <QWindowCapture>
+#include <QCapturableWindow>
 #include <QImageCapture>
 #include <QAudioInput>
 #include <QSystemTrayIcon>
@@ -21,6 +23,8 @@
 #include <QActionGroup>
 #include <QVideoWidget>
 #include "pip_float_window.h"
+#include "export_profile.h"
+#include "settings_dialog.h"
 
 class QCloseEvent;
 class QResizeEvent;
@@ -29,6 +33,8 @@ class QLabel;
 class QSlider;
 class QMediaDevices;
 class OverlayWindow;
+class AudioLevelMonitor;
+class QListWidgetItem;
 
 namespace Ui {
 class CameraMainWindow;
@@ -54,6 +60,7 @@ private slots:
     void onCameraSelectionChanged(int index);
     void onMicSelectionChanged(int index);
     void onScreenSelectionChanged(int index);
+    void onWindowSelectionChanged(int index);
     void onQualityChanged();
     void onDevicesChanged();
 
@@ -77,6 +84,20 @@ private slots:
     void showShortcuts();
     void showAbout();
 
+    // ---- OBS-style additions ----
+    void openSettings(int tab = 0);
+    void openSystemCheck();
+    void applyRecommendedSettings(QSize resolution, int fps);
+    void refreshWindows();
+    void resetLayout();
+    void applyIcons();
+    void onSceneClicked(QListWidgetItem *item);
+    void onSceneRenamed(QListWidgetItem *item);
+    void addScene();
+    void removeScene();
+    void showSceneMenu(const QPoint &pos);
+    void toggleMicMute();
+
 private:
     // ---- construction helpers ----
     void createTrayIcon();
@@ -93,6 +114,32 @@ private:
     void setupCameraMode();
     void setupScreenMode();
     void setupCamScreenMode();          // Screen + camera bubble (PiP)
+    void setupWindowMode();             // Capture one application window
+    void setupAudioMode();              // Audio-only recording
+    void releaseWindowCapture();
+    void releaseAllVideoSources();
+    void updateFpsOptions();            // greys out frame rates the source cannot deliver
+    void updateSourceEnabling();        // per-mode enabling of the source combos
+    void updateExportSummary();
+    GeneralPrefs currentGeneral() const;
+
+    // ---- scenes ----
+    struct Scene {
+        QString name;
+        int     mode = 0;
+        QString camera, mic, window;
+        int     screen = 0;
+        QSize   res = QSize(1920, 1080);
+        int     fps = 30;
+        int     bitrate = 0;
+        int     pipPos = 0, pipSize = 25, pipShape = 0;
+        bool    pipShow = true;
+    };
+    Scene captureScene(const QString &name) const;
+    void  applyScene(int row);
+    void  loadScenes();
+    void  saveScenes() const;
+    void  populateScenesList();
     void startCameraWithBestFormat(QCamera *cam, const QCameraDevice &dev,
                                    QSize target, int fps);
     QCameraFormat pickCameraFormat(const QCameraDevice &dev, QSize target, int fps) const;
@@ -126,6 +173,7 @@ private:
     QMediaRecorder       *mediaRecorder      = nullptr;
     QCamera              *camera             = nullptr;
     QScreenCapture       *screenCapture      = nullptr;
+    QWindowCapture       *windowCapture      = nullptr;
     QImageCapture        *imageCapture       = nullptr;
     QAudioInput          *audioInput         = nullptr;
     QMediaCaptureSession  captureSession;
@@ -164,6 +212,13 @@ private:
     int     audioKbps          = 192;
     int     micVolume          = 80;        // percent
     bool    hideWhileRecording = true;
+    bool    micMuted           = false;
+    QString filePrefix;                     // empty = automatic
+    ExportProfile exportProfile;
+    AudioLevelMonitor *levelMonitor = nullptr;
+    QByteArray defaultDockState;
+    QList<Scene> scenes;
+    int     activeScene = -1;
     QString customOutputDir;
     QString lastRecordingPath;
     QString revealPath;
@@ -185,6 +240,7 @@ private:
     QActionGroup *presetGroup     = nullptr;
     QActionGroup *countdownGroup  = nullptr;
     QActionGroup *audioGroup      = nullptr;
+    QActionGroup *themeGroup      = nullptr;
 
     // Status bar
     QLabel  *statusLabel = nullptr;
@@ -196,6 +252,7 @@ private:
     QList<QCameraDevice> cameraDevices;
     QList<QAudioDevice>  audioDevices;
     QList<QScreen*>      screenList;
+    QList<QCapturableWindow> windowList;
 };
 
 #endif // CAMERA_MAINWINDOW_H

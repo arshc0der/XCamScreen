@@ -1,5 +1,29 @@
 # Changelog
 
+## 3.0.0
+
+### OBS-style interface
+- **New dockable layout**: central preview with **Scenes**, **Sources**, **Audio Mixer**, **Controls**, **Video / Output** and **Camera Overlay (PiP)** panels. Drag, float, hide and re-arrange them (View -> Panels); the layout is remembered (View -> Reset Layout to undo).
+- **Dark (pure black) and Light (white) themes** - switch from View -> Theme or Settings; the choice is remembered.
+- **All PNG icons replaced with SVG** (crisp at any scale, separate dark and light sets). Only the app logo / `.ico` remain raster.
+- **Scenes**: save the current source + quality + PiP setup as a scene and switch with one click. Double-click to rename, right-click to update or delete.
+- **Audio Mixer** with a real level meter (post-fader), volume slider and mute button.
+
+### New sources
+- **Window capture** - record a single application window (F5 refreshes the list).
+- **Audio only** - record the microphone to M4A / MP3 / FLAC / WAV / OGG (whatever your system can encode).
+- **Multi-display**: every display is listed with its resolution and refresh rate.
+
+### Export
+- **Settings -> Output / Export**: container (MP4, MKV, MOV, WebM, AVI, WMV ...), video codec (H.264, H.265, VP9, AV1 ...), audio codec, encoding mode (average / constant bitrate / constant quality), quality, sample rate and channels.
+- Only formats **this computer can actually encode** are offered (probed from Qt at run time). If a saved format is unavailable the recorder falls back to MP4 / H.264 automatically.
+- Custom file-name prefix; extra frame rates (15-144 fps) and a 1440p preset.
+
+### System check
+- **Tools -> System Check** (Ctrl+Shift+S): CPU, RAM, GPU, displays (refresh rate), cameras (formats and max FPS), microphones and encodable formats.
+- **Capture benchmark** measures the real frame rate delivered by the selected display, then **recommends** resolution and FPS with one-click apply.
+- Frame rates your display / camera cannot deliver are **greyed out** automatically.
+
 ## 2.0.0
 
 ### Video & audio quality

@@ -2,6 +2,9 @@
 #include "camera_mainwindow.h"
 #include "ui_camera_mainwindow.h"
 #include "overlay_window.h"
+#include "theme.h"
+#include "audio_meter.h"
+#include "system_check_dialog.h"
 
 #include <QStandardPaths>
 #include <QDateTime>
@@ -38,6 +41,15 @@
 #include <QLocale>
 #include <QVideoWidget>
 #include <QtGlobal>
+#include <QListWidget>
+#include <QToolButton>
+#include <QPushButton>
+#include <QDockWidget>
+#include <QStandardItemModel>
+#include <QStandardItem>
+#include <QRegularExpression>
+#include <QtMath>
+#include <cmath>
 
 namespace {
 
@@ -55,6 +67,7 @@ const Preset kPresets[] = {
     { "Lightweight  -  720p  ·  30 fps",            QSize(1280,  720), 30 },
     { "Balanced  -  1080p  ·  30 fps",              QSize(1920, 1080), 30 },
     { "High quality  -  1080p  ·  60 fps",          QSize(1920, 1080), 60 },
+    { "QHD  -  1440p  ·  60 fps",                   QSize(2560, 1440), 60 },
     { "Ultra  -  4K  ·  30 fps",                    QSize(3840, 2160), 30 },
     { "Native  -  match source  ·  30 fps",         QSize(),           30 },
 };
@@ -102,13 +115,30 @@ CameraMainWindow::CameraMainWindow(QWidget *parent)
 {
     ui->setupUi(this);
 
+    // ---------- OBS-style dock layout ----------
+    // Bottom row: Scenes | Sources | Audio Mixer | Controls.  Right: Video/Output + PiP (tabbed).
+    tabifyDockWidget(ui->dockQuality, ui->dockPip);
+    ui->dockQuality->raise();
+    ui->scenes_listWidget->setContextMenuPolicy(Qt::CustomContextMenu);
+    ui->audio_mode_widget->hide();
+    setDockNestingEnabled(true);
+    resizeDocks({ui->dockScenes, ui->dockSources, ui->dockAudio, ui->dockControls},
+                {170, 380, 230, 230}, Qt::Horizontal);
+    resizeDocks({ui->dockQuality}, {290}, Qt::Horizontal);
+    defaultDockState = saveState();
+
+    exportProfile = ExportProfileUtil::load();
+
     // ---------- UI SETUP ----------
 
     // Mode selector: 0 = Camera, 1 = Screen, 2 = Cam + Screen (PiP)
     ui->mode_comboBox->clear();
-    ui->mode_comboBox->addItem(QIcon(":/res/icons/camera.png"),    "Camera", 0);
-    ui->mode_comboBox->addItem(QIcon(":/res/icons/screen.png"),    "Screen", 1);
-    ui->mode_comboBox->addItem(QIcon(":/res/icons/camscreen.png"), "Cam + Screen (PiP)", 2);
+    // (icons are set by applyIcons() so they follow the dark / light theme)
+    ui->mode_comboBox->addItem("Camera",              0);
+    ui->mode_comboBox->addItem("Screen (display)",    1);
+    ui->mode_comboBox->addItem("Cam + Screen (PiP)",  2);
+    ui->mode_comboBox->addItem("Window",              3);
+    ui->mode_comboBox->addItem("Audio only",          4);
 
     ui->video_widget->setAspectRatioMode(Qt::KeepAspectRatio);
 
@@ -134,14 +164,23 @@ CameraMainWindow::CameraMainWindow(QWidget *parent)
 
     // FPS
     ui->fps_comboBox->clear();
+    // Frame rates the source cannot deliver are greyed out by updateFpsOptions()
+    ui->fps_comboBox->addItem("15 fps", 15);
     ui->fps_comboBox->addItem("24 fps (Cinema)", 24);
+    ui->fps_comboBox->addItem("25 fps (PAL)", 25);
     ui->fps_comboBox->addItem("30 fps", 30);
+    ui->fps_comboBox->addItem("48 fps", 48);
+    ui->fps_comboBox->addItem("50 fps", 50);
     ui->fps_comboBox->addItem("60 fps (Smooth)", 60);
+    ui->fps_comboBox->addItem("75 fps", 75);
+    ui->fps_comboBox->addItem("90 fps", 90);
+    ui->fps_comboBox->addItem("120 fps", 120);
+    ui->fps_comboBox->addItem("144 fps (High refresh)", 144);
 
     // Defaults (overridden by saved settings below)
     selectSize(ui->resolution_comboBox, QSize(1920, 1080));
     ui->bitrate_comboBox->setCurrentIndex(0);       // Auto
-    ui->fps_comboBox->setCurrentIndex(1);           // 30 fps
+    selectInt(ui->fps_comboBox, 30);
     ui->record_audio_checkBox->setChecked(true);
     ui->hardware_acceleration_checkBox->setChecked(true);
     ui->show_live_preview_checkBox->setChecked(true);
@@ -159,10 +198,10 @@ CameraMainWindow::CameraMainWindow(QWidget *parent)
 
     // ---------- PiP controls ----------
     ui->pip_position_comboBox->clear();
-    ui->pip_position_comboBox->addItem(QIcon(":/res/icons/bottom_right.png"), "Bottom Right");
-    ui->pip_position_comboBox->addItem(QIcon(":/res/icons/bottom_left.png"),  "Bottom Left");
-    ui->pip_position_comboBox->addItem(QIcon(":/res/icons/top_right.png"),    "Top Right");
-    ui->pip_position_comboBox->addItem(QIcon(":/res/icons/top_left.png"),     "Top Left");
+    ui->pip_position_comboBox->addItem("Bottom Right");
+    ui->pip_position_comboBox->addItem("Bottom Left");
+    ui->pip_position_comboBox->addItem("Top Right");
+    ui->pip_position_comboBox->addItem("Top Left");
     ui->pip_position_comboBox->setCurrentIndex(0);
 
     ui->pip_size_slider->setMinimum(15);   // % of video size
@@ -172,8 +211,8 @@ CameraMainWindow::CameraMainWindow(QWidget *parent)
     ui->pip_show_checkBox->setChecked(true);
 
     ui->pip_shape_comboBox->clear();
-    ui->pip_shape_comboBox->addItem(QIcon(":/res/icons/square.png"), "Square");
-    ui->pip_shape_comboBox->addItem(QIcon(":/res/icons/circle.png"), "Circle");
+    ui->pip_shape_comboBox->addItem("Square");
+    ui->pip_shape_comboBox->addItem("Circle");
     ui->pip_shape_comboBox->setCurrentIndex(0);
 
     ui->pip_floating_checkBox->setChecked(false);
@@ -222,6 +261,10 @@ CameraMainWindow::CameraMainWindow(QWidget *parent)
     createTrayIcon();
     refreshDevices();
     loadSettings();            // restores last-used devices & options
+    loadScenes();
+    applyIcons();
+    updateExportSummary();
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &CameraMainWindow::applyIcons);
 
     // ---------- CONNECTIONS (after restore, so nothing fires early) ----------
     connect(ui->mode_comboBox, QOverload<int>::of(&QComboBox::currentIndexChanged),
@@ -239,6 +282,22 @@ CameraMainWindow::CameraMainWindow(QWidget *parent)
             this, [this](int){ onQualityChanged(); });
     connect(ui->bitrate_comboBox, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int){ onQualityChanged(); });
+
+    connect(ui->window_comboBox, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &CameraMainWindow::onWindowSelectionChanged);
+
+    // OBS-style panels
+    connect(ui->settingsButton,    &QPushButton::clicked, this, [this]{ openSettings(SettingsDialog::General); });
+    connect(ui->exportButton,      &QPushButton::clicked, this, [this]{ openSettings(SettingsDialog::Export); });
+    connect(ui->systemCheckButton, &QPushButton::clicked, this, &CameraMainWindow::openSystemCheck);
+    connect(ui->openFolderButton,  &QPushButton::clicked, this, &CameraMainWindow::openOutputFolder);
+    connect(ui->exitButton,        &QPushButton::clicked, this, &CameraMainWindow::quitApplication);
+    connect(ui->micMuteButton,     &QToolButton::clicked, this, &CameraMainWindow::toggleMicMute);
+    connect(ui->sceneAddButton,    &QToolButton::clicked, this, &CameraMainWindow::addScene);
+    connect(ui->sceneRemoveButton, &QToolButton::clicked, this, &CameraMainWindow::removeScene);
+    connect(ui->scenes_listWidget, &QListWidget::itemClicked,        this, &CameraMainWindow::onSceneClicked);
+    connect(ui->scenes_listWidget, &QListWidget::itemChanged,        this, &CameraMainWindow::onSceneRenamed);
+    connect(ui->scenes_listWidget, &QWidget::customContextMenuRequested, this, &CameraMainWindow::showSceneMenu);
 
     connect(ui->capture_photo_pushButton, &QPushButton::clicked, this, &CameraMainWindow::capturePhoto);
     connect(ui->start_record_pushButton,  &QPushButton::clicked, this, &CameraMainWindow::startRecording);
@@ -307,7 +366,7 @@ CameraMainWindow::CameraMainWindow(QWidget *parent)
     });
 
     setWindowTitle("XCamScreen (Camera / Screen Recorder)");
-    resize(1100, 720);
+    resize(1280, 820);
 }
 
 CameraMainWindow::~CameraMainWindow()
@@ -386,6 +445,8 @@ void CameraMainWindow::loadSettings()
     QSettings s;
 
     customOutputDir    = s.value("output/dir").toString();
+    filePrefix         = s.value("output/prefix").toString();
+    micMuted           = s.value("audio/muted", false).toBool();
     countdownSeconds   = s.value("recording/countdown", 3).toInt();
     audioKbps          = s.value("audio/kbps", 192).toInt();
     micVolume          = qBound(0, s.value("audio/volume", 80).toInt(), 100);
@@ -432,10 +493,13 @@ void CameraMainWindow::loadSettings()
             micSlider->setValue(micVolume);
         }
     }
-    micLabel->setText(QString("Mic %1%").arg(micVolume));
+    micLabel->setText(QString("%1%").arg(micVolume));
+    ui->audio_meter->setMuted(micMuted);
 
     if (s.contains("window/geometry"))
         restoreGeometry(s.value("window/geometry").toByteArray());
+    if (s.contains("window/dockState"))
+        restoreState(s.value("window/dockState").toByteArray());
 
     // Sync menu check-marks with the restored values
     for (QAction *a : countdownGroup->actions())
@@ -469,6 +533,10 @@ void CameraMainWindow::saveSettings()
     s.setValue("devices/mic",       ui->mic_comboBox->currentText());
     s.setValue("devices/screen",    ui->screen_comboBox->currentIndex());
     s.setValue("output/dir",        customOutputDir);
+    s.setValue("output/prefix",     filePrefix);
+    s.setValue("audio/muted",       micMuted);
+    s.setValue("window/dockState",  saveState());
+    saveScenes();
 }
 
 // -------------------------------------------------------------
@@ -495,6 +563,11 @@ void CameraMainWindow::createMenus()
     connect(openDir, &QAction::triggered, this, &CameraMainWindow::openOutputFolder);
     QAction *chooseDir = makeAction(file, "Choose Output Folder…");
     connect(chooseDir, &QAction::triggered, this, &CameraMainWindow::chooseOutputFolder);
+    file->addSeparator();
+    QAction *settingsAct = makeAction(file, "Settings…", QKeySequence("Ctrl+,"));
+    connect(settingsAct, &QAction::triggered, this, [this]{ openSettings(SettingsDialog::General); });
+    QAction *exportAct = makeAction(file, "Output / Export Settings…");
+    connect(exportAct, &QAction::triggered, this, [this]{ openSettings(SettingsDialog::Export); });
     file->addSeparator();
     QAction *quit = makeAction(file, "Quit", QKeySequence("Ctrl+Q"));
     connect(quit, &QAction::triggered, this, &CameraMainWindow::quitApplication);
@@ -565,6 +638,43 @@ void CameraMainWindow::createMenus()
         show();
     });
 
+    view->addSeparator();
+
+    // Theme (dark = black, OBS style / light = white)
+    QMenu *themeMenu = view->addMenu("Theme");
+    themeGroup = new QActionGroup(this);
+    QAction *darkAct  = makeAction(themeMenu, "Dark  (black)",  QKeySequence(), true);
+    QAction *lightAct = makeAction(themeMenu, "Light  (white)", QKeySequence(), true);
+    themeGroup->addAction(darkAct);
+    themeGroup->addAction(lightAct);
+    darkAct->setChecked(ThemeManager::instance().isDark());
+    lightAct->setChecked(!ThemeManager::instance().isDark());
+    connect(darkAct,  &QAction::triggered, this, []{ ThemeManager::instance().setMode(ThemeManager::Mode::Dark); });
+    connect(lightAct, &QAction::triggered, this, []{ ThemeManager::instance().setMode(ThemeManager::Mode::Light); });
+
+    // Panels (each dock can be shown / hidden / dragged / floated like in OBS)
+    QMenu *panels = view->addMenu("Panels");
+    panels->addAction(ui->dockScenes->toggleViewAction());
+    panels->addAction(ui->dockSources->toggleViewAction());
+    panels->addAction(ui->dockAudio->toggleViewAction());
+    panels->addAction(ui->dockControls->toggleViewAction());
+    panels->addAction(ui->dockQuality->toggleViewAction());
+    panels->addAction(ui->dockPip->toggleViewAction());
+    QAction *resetAct = makeAction(view, "Reset Layout");
+    connect(resetAct, &QAction::triggered, this, &CameraMainWindow::resetLayout);
+
+    QAction *refreshWin = makeAction(view, "Refresh Window List", QKeySequence(Qt::Key_F5));
+    connect(refreshWin, &QAction::triggered, this, [this]{
+        refreshWindows();
+        if (!isRecording && !countdownActive && ui->mode_comboBox->currentData().toInt() == 3)
+            setupWindowMode();
+    });
+
+    // ---- Tools ----
+    QMenu *tools = mb->addMenu("&Tools");
+    QAction *sysCheck = makeAction(tools, "System Check (FPS && encoders)…", QKeySequence("Ctrl+Shift+S"));
+    connect(sysCheck, &QAction::triggered, this, &CameraMainWindow::openSystemCheck);
+
     // ---- Help ----
     QMenu *help = mb->addMenu("&Help");
     QAction *keys = makeAction(help, "Keyboard Shortcuts", QKeySequence(Qt::Key_F1));
@@ -584,6 +694,9 @@ void CameraMainWindow::showShortcuts()
         "F9\t\tStart / stop recording\n"
         "F10\t\tTake photo (camera mode)\n"
         "F11\t\tFullscreen\n"
+        "F5\t\tRefresh window list\n"
+        "Ctrl+,\t\tSettings\n"
+        "Ctrl+Shift+S\tSystem check\n"
         "Ctrl+O\t\tOpen recordings folder\n"
         "Ctrl+Q\t\tQuit\n"
         "F1\t\tThis help\n\n"
@@ -620,26 +733,40 @@ void CameraMainWindow::createStatusWidgets()
 
     sizeLabel = new QLabel;
     diskLabel = new QLabel;
-    micLabel  = new QLabel(QString("Mic %1%").arg(micVolume));
-
-    micSlider = new QSlider(Qt::Horizontal);
-    micSlider->setObjectName("micVolumeSlider");
-    micSlider->setRange(0, 100);
-    micSlider->setValue(micVolume);
-    micSlider->setFixedWidth(110);
-    micSlider->setToolTip("Microphone volume");
-
     sb->addPermanentWidget(sizeLabel);
     sb->addPermanentWidget(diskLabel);
-    sb->addPermanentWidget(micLabel);
-    sb->addPermanentWidget(micSlider);
+
+    // The microphone fader / meter live in the "Audio Mixer" dock
+    micSlider = ui->micVolumeSlider;
+    micLabel  = ui->micPercentLabel;
+    micSlider->setRange(0, 100);
+    micSlider->setValue(micVolume);
+    micSlider->setToolTip("Microphone volume");
+    micLabel->setText(QString("%1%").arg(micVolume));
+
+    levelMonitor = new AudioLevelMonitor(this);
+    connect(levelMonitor, &AudioLevelMonitor::levelChanged, this, [this](float lv){
+        // show the level *after* the fader, like a mixer
+        const float gainDb = micVolume > 0 ? 20.0f * std::log10(micVolume / 100.0f) : -60.0f;
+        ui->audio_meter->setLevel(micMuted ? 0.0f : qBound(0.0f, lv + gainDb / 60.0f, 1.0f));
+    });
 
     connect(micSlider, &QSlider::valueChanged, this, [this](int v){
         micVolume = v;
-        micLabel->setText(QString("Mic %1%").arg(v));
+        micLabel->setText(QString("%1%").arg(v));
         if (audioInput)
             audioInput->setVolume(v / 100.0f);
     });
+}
+
+void CameraMainWindow::toggleMicMute()
+{
+    micMuted = !micMuted;
+    if (audioInput)
+        audioInput->setMuted(micMuted);
+    ui->audio_meter->setMuted(micMuted);
+    applyIcons();
+    toast(micMuted ? "Microphone muted" : "Microphone live", micMuted ? kAmber : kGreen);
 }
 
 void CameraMainWindow::updateStatusText()
@@ -777,14 +904,19 @@ void CameraMainWindow::refreshDevices()
     ui->screen_comboBox->clear();
     for (int i = 0; i < screenList.size(); ++i) {
         QScreen *s = screenList.at(i);
+        const QString primaryTag = (s == QGuiApplication::primaryScreen()) ? QString("  ·  primary") : QString();
         ui->screen_comboBox->addItem(
-            QString("Screen %1 (%2×%3)")
+            QString("Display %1  ·  %2×%3  ·  %4 Hz%5")
                 .arg(i + 1)
                 .arg(qRound(s->size().width()  * s->devicePixelRatio()))
-                .arg(qRound(s->size().height() * s->devicePixelRatio())));
+                .arg(qRound(s->size().height() * s->devicePixelRatio()))
+                .arg(qRound(s->refreshRate()))
+                .arg(primaryTag));
     }
     if (screenList.isEmpty())
         ui->screen_comboBox->addItem("No screen found");
+
+    refreshWindows();
 }
 
 void CameraMainWindow::onDevicesChanged()
@@ -821,8 +953,11 @@ void CameraMainWindow::onModeChanged(int idx)
     if (isRecording || countdownActive)
         return;                              // don't change mode while recording
 
-    const int mode = ui->mode_comboBox->itemData(idx).toInt();   // 0 cam, 1 screen, 2 cam+screen
+    const int mode = ui->mode_comboBox->itemData(idx).toInt();   // 0 cam, 1 screen, 2 cam+screen, 3 window, 4 audio
     const bool camScreenMode = (mode == 2);
+
+    // Grey out frame rates this source cannot deliver (before the pipeline is built)
+    updateFpsOptions();
 
     // Smooth dip-from-black transition when the user switches modes
     if (initialized)
@@ -834,12 +969,19 @@ void CameraMainWindow::onModeChanged(int idx)
         ui->pip_show_checkBox->setChecked(camScreenMode ? pipWanted : false);
     }
 
+    // Audio-only mode shows a placeholder instead of the video preview
+    ui->video_widget->setVisible(mode != 4);
+    ui->audio_mode_widget->setVisible(mode == 4);
+
     switch (mode) {
     case 0:  setupCameraMode();    break;
     case 1:  setupScreenMode();    break;
     case 2:  setupCamScreenMode(); break;
+    case 3:  refreshWindows(); setupWindowMode(); break;
+    case 4:  setupAudioMode();     break;
     default: setupCameraMode();    break;
     }
+    updateSourceEnabling();
 
     ui->pip_show_checkBox->setEnabled(camScreenMode);
     ui->pip_position_comboBox->setEnabled(camScreenMode);
@@ -860,6 +1002,8 @@ void CameraMainWindow::onCameraSelectionChanged(int)
 {
     if (isRecording || countdownActive) return;
 
+    updateFpsOptions();
+
     const int mode = ui->mode_comboBox->currentData().toInt();
     if      (mode == 0) setupCameraMode();
     else if (mode == 2) setupCamScreenMode();
@@ -871,9 +1015,18 @@ void CameraMainWindow::onMicSelectionChanged(int)
         setupAudioFromSelection();
 }
 
+void CameraMainWindow::onWindowSelectionChanged(int)
+{
+    if (isRecording || countdownActive) return;
+    if (ui->mode_comboBox->currentData().toInt() == 3)
+        setupWindowMode();
+}
+
 void CameraMainWindow::onScreenSelectionChanged(int)
 {
     if (isRecording || countdownActive) return;
+
+    updateFpsOptions();
 
     const int mode = ui->mode_comboBox->currentData().toInt();
     if      (mode == 1) setupScreenMode();
@@ -888,6 +1041,8 @@ void CameraMainWindow::onQualityChanged()
 
     if (isRecording || countdownActive)
         return;
+
+    updateFpsOptions();
 
     // Re-select the best matching camera format for the new target
     if (ui->mode_comboBox->currentData().toInt() == 0 && camera)
@@ -974,6 +1129,9 @@ QSize CameraMainWindow::sourceSize() const
         return QSize(1920, 1080);
     }
 
+    if (mode == 3)
+        return QSize(1920, 1080);                       // window size is not known in advance
+
     const int idx = ui->screen_comboBox->currentIndex();
     if (idx >= 0 && idx < screenList.size()) {
         QScreen *s = screenList.at(idx);
@@ -995,6 +1153,9 @@ int CameraMainWindow::recommendedBitrate(QSize size, int fps) const
 // -------------------------------------------------------------
 void CameraMainWindow::setupAudioFromSelection()
 {
+    if (levelMonitor)
+        levelMonitor->stop();
+
     if (audioInput) {
         captureSession.setAudioInput(nullptr);
         delete audioInput;
@@ -1010,7 +1171,12 @@ void CameraMainWindow::setupAudioFromSelection()
 
     audioInput = new QAudioInput(audioDevices.at(idx), this);
     audioInput->setVolume(micVolume / 100.0f);      // user-controlled (was hard-coded to 55%)
+    audioInput->setMuted(micMuted);
     captureSession.setAudioInput(audioInput);
+
+    // The mixer meter only listens while audio recording is switched on
+    if (levelMonitor)
+        levelMonitor->start(audioDevices.at(idx));
 }
 
 // -------------------------------------------------------------
@@ -1018,6 +1184,7 @@ void CameraMainWindow::setupAudioFromSelection()
 // -------------------------------------------------------------
 void CameraMainWindow::setupCameraMode()
 {
+    releaseWindowCapture();
     if (pipFloatWindow) {
         pipFloatWindow->close();
         delete pipFloatWindow;
@@ -1084,6 +1251,7 @@ void CameraMainWindow::setupCameraMode()
 
 void CameraMainWindow::setupScreenMode()
 {
+    releaseWindowCapture();
     if (pipFloatWindow) {
         pipFloatWindow->close();
         delete pipFloatWindow;
@@ -1136,6 +1304,7 @@ void CameraMainWindow::setupScreenMode()
 // -------------------------------------------------------------
 void CameraMainWindow::setupCamScreenMode()
 {
+    releaseWindowCapture();
     if (pipFloatWindow) {
         pipFloatWindow->close();
         delete pipFloatWindow;
@@ -1378,7 +1547,8 @@ void CameraMainWindow::capturePhoto()
 // -------------------------------------------------------------
 bool CameraMainWindow::hasCaptureSource() const
 {
-    return camera || screenCapture;
+    const bool audioMode = ui->mode_comboBox->currentData().toInt() == 4;
+    return camera || screenCapture || windowCapture || (audioMode && audioInput);
 }
 
 void CameraMainWindow::toggleRecording()
@@ -1393,7 +1563,7 @@ void CameraMainWindow::startRecording()
         return;
 
     if (!hasCaptureSource()) {
-        toast("No camera or screen available to record", kRed);
+        toast("Nothing available to record - check the selected source", kRed);
         return;
     }
 
@@ -1467,26 +1637,77 @@ void CameraMainWindow::beginRecording()
     if (bitrate <= 0)
         bitrate = recommendedBitrate(res.isValid() ? evenSize(res) : sourceSize(), fps);
 
+    // ---- Export format (container + codecs come from Settings -> Output / Export) ----
+    const bool audioOnly = (mode == 4);
+    const ExportProfile &ep = exportProfile;
+
     QMediaFormat fmt;
-    fmt.setFileFormat(QMediaFormat::MPEG4);
-    fmt.setVideoCodec(QMediaFormat::VideoCodec::H264);
-    if (ui->record_audio_checkBox->isChecked() && audioInput)
-        fmt.setAudioCodec(QMediaFormat::AudioCodec::AAC);
+    QString ext;
+    if (audioOnly) {
+        fmt.setFileFormat(ep.audioContainer);
+        fmt.setAudioCodec(ep.audioCodec);
+        ext = ExportProfileUtil::extension(ep.audioContainer);
+    } else {
+        fmt.setFileFormat(ep.videoContainer);
+        fmt.setVideoCodec(ep.videoCodec);
+        if (ui->record_audio_checkBox->isChecked() && audioInput)
+            fmt.setAudioCodec(ep.videoAudioCodec);
+        ext = ExportProfileUtil::extension(ep.videoContainer);
+    }
+
+    if (!fmt.isSupported(QMediaFormat::Encode)) {
+        // Safe fallback so a bad setting never blocks a recording
+        fmt = QMediaFormat();
+        if (audioOnly) {
+            fmt.setFileFormat(QMediaFormat::Mpeg4Audio);
+            fmt.setAudioCodec(QMediaFormat::AudioCodec::AAC);
+            ext = "m4a";
+        } else {
+            fmt.setFileFormat(QMediaFormat::MPEG4);
+            fmt.setVideoCodec(QMediaFormat::VideoCodec::H264);
+            if (ui->record_audio_checkBox->isChecked() && audioInput)
+                fmt.setAudioCodec(QMediaFormat::AudioCodec::AAC);
+            ext = "mp4";
+        }
+        toast("Chosen export format is not available here - using the default", kAmber);
+    }
 
     mediaRecorder->setMediaFormat(fmt);
-    mediaRecorder->setEncodingMode(QMediaRecorder::AverageBitRateEncoding);
-    if (res.isValid())
-        mediaRecorder->setVideoResolution(evenSize(res));
-    mediaRecorder->setVideoBitRate(bitrate);
-    mediaRecorder->setVideoFrameRate(fps);
 
-    // ---- Audio settings: 48 kHz stereo AAC (was driver default / 55% volume) ----
-    mediaRecorder->setAudioSampleRate(48000);
-    mediaRecorder->setAudioChannelCount(2);
-    mediaRecorder->setAudioBitRate(audioKbps * 1000);
+    if (!audioOnly) {
+        mediaRecorder->setEncodingMode(ep.encodingMode);
+        if (ep.encodingMode == QMediaRecorder::ConstantQualityEncoding)
+            mediaRecorder->setQuality(ep.quality);
+        else
+            mediaRecorder->setVideoBitRate(bitrate);
+        if (res.isValid())
+            mediaRecorder->setVideoResolution(evenSize(res));
+        mediaRecorder->setVideoFrameRate(fps);
+    }
 
-    const QString prefix = camera && mode == 0 ? "camera" : (camScreenMode ? "camscreen" : "screen");
-    const QString file   = buildOutputFileName(prefix, "mp4");
+    // ---- Audio settings (sample rate / channels from Settings; lossy codecs use the bitrate) ----
+    mediaRecorder->setAudioSampleRate(ep.audioSampleRate);
+    mediaRecorder->setAudioChannelCount(ep.audioChannels);
+    const auto usedAudioCodec = audioOnly ? ep.audioCodec : ep.videoAudioCodec;
+    if (audioOnly) {
+        if (ExportProfileUtil::isLossless(usedAudioCodec)) {
+            mediaRecorder->setEncodingMode(QMediaRecorder::ConstantQualityEncoding);
+            mediaRecorder->setQuality(QMediaRecorder::VeryHighQuality);
+        } else {
+            mediaRecorder->setEncodingMode(QMediaRecorder::AverageBitRateEncoding);
+            mediaRecorder->setAudioBitRate(audioKbps * 1000);
+        }
+    } else if (!ExportProfileUtil::isLossless(usedAudioCodec)) {
+        mediaRecorder->setAudioBitRate(audioKbps * 1000);
+    }
+
+    static const char *kAutoPrefix[] = { "camera", "screen", "camscreen", "window", "audio" };
+    QString prefix = QString::fromLatin1(kAutoPrefix[qBound(0, mode, 4)]);
+    if (!filePrefix.trimmed().isEmpty()) {
+        prefix = filePrefix.trimmed();
+        prefix.replace(QRegularExpression("[\\\\/:*?\"<>|]"), "_");     // keep it a valid file name
+    }
+    const QString file = buildOutputFileName(prefix, ext);
     mediaRecorder->setOutputLocation(QUrl::fromLocalFile(file));
     lastRecordingPath = file;
 
@@ -1502,7 +1723,7 @@ void CameraMainWindow::beginRecording()
         showFloatingPip();
     }
 
-    if (!ui->show_live_preview_checkBox->isChecked())
+    if (!ui->show_live_preview_checkBox->isChecked() && mode != 4)
         captureSession.setVideoOutput(nullptr);
 
     recordingFailed = false;
@@ -1520,7 +1741,7 @@ void CameraMainWindow::beginRecording()
 
     // Keep this window out of a screen recording
     windowHiddenForRec = false;
-    if (hideWhileRecording && mode != 0 && QSystemTrayIcon::isSystemTrayAvailable()) {
+    if (hideWhileRecording && (mode == 1 || mode == 2 || mode == 3) && QSystemTrayIcon::isSystemTrayAvailable()) {
         windowHiddenForRec = true;
         hide();
         trayIcon->showMessage("XCamScreen", "Recording started. Click the tray icon to stop.",
@@ -1636,7 +1857,7 @@ void CameraMainWindow::finalizeRecording()
         ui->pip_floating_checkBox->setChecked(false);
     }
 
-    if (!ui->show_live_preview_checkBox->isChecked())
+    if (!ui->show_live_preview_checkBox->isChecked() && ui->mode_comboBox->currentData().toInt() != 4)
         captureSession.setVideoOutput(ui->video_widget);
 
     setUiRecordingState(false);
@@ -1713,17 +1934,13 @@ void CameraMainWindow::setUiRecordingState(bool recording)
     ui->start_record_pushButton->setEnabled(!recording);
     ui->stop_record_pushButton->setEnabled(recording);
 
-    ui->mode_comboBox->setEnabled(!recording);
-    ui->resolution_comboBox->setEnabled(!recording);
-    ui->bitrate_comboBox->setEnabled(!recording);
-    ui->fps_comboBox->setEnabled(!recording);
-    ui->record_audio_checkBox->setEnabled(!recording);
-    ui->hardware_acceleration_checkBox->setEnabled(!recording);
-    ui->show_live_preview_checkBox->setEnabled(!recording);
-
-    ui->camera_comboBox->setEnabled(!recording);
-    ui->mic_comboBox->setEnabled(!recording);
-    ui->screen_comboBox->setEnabled(!recording);
+    updateSourceEnabling();                 // per-mode enabling of all source / quality controls
+    ui->scenes_listWidget->setEnabled(!recording);
+    ui->sceneAddButton->setEnabled(!recording);
+    ui->sceneRemoveButton->setEnabled(!recording);
+    ui->settingsButton->setEnabled(!recording);
+    ui->exportButton->setEnabled(!recording);
+    ui->systemCheckButton->setEnabled(!recording);
 
     ui->start_record_pushButton->setText(recording ? "Recording..." : "Start Recording");
 
@@ -1738,4 +1955,616 @@ void CameraMainWindow::setUiRecordingState(bool recording)
 
     if (recording)
         statusLabel->setText("Recording...   (F9 to stop)");
+}
+
+// =============================================================
+// OBS-style additions
+// =============================================================
+
+// -------------------------------------------------------------
+// Window capture / audio-only sources
+// -------------------------------------------------------------
+void CameraMainWindow::releaseWindowCapture()
+{
+    if (windowCapture) {
+        windowCapture->stop();
+        captureSession.setWindowCapture(nullptr);
+        delete windowCapture;
+        windowCapture = nullptr;
+    }
+}
+
+void CameraMainWindow::releaseAllVideoSources()
+{
+    if (pipFloatWindow) {
+        pipFloatWindow->close();
+        delete pipFloatWindow;
+        pipFloatWindow = nullptr;
+    }
+    pipSession.setCamera(nullptr);
+    pipSession.setVideoOutput(nullptr);
+    ui->pip_overlay_widget->hide();
+
+    if (camera) {
+        camera->stop();
+        captureSession.setCamera(nullptr);
+        delete camera;
+        camera = nullptr;
+    }
+    if (imageCapture) {
+        captureSession.setImageCapture(nullptr);
+        delete imageCapture;
+        imageCapture = nullptr;
+    }
+    if (screenCapture) {
+        screenCapture->stop();
+        captureSession.setScreenCapture(nullptr);
+        delete screenCapture;
+        screenCapture = nullptr;
+    }
+    releaseWindowCapture();
+}
+
+void CameraMainWindow::refreshWindows()
+{
+    const QString prev = ui->window_comboBox->currentText();
+    windowList.clear();
+
+    QSignalBlocker block(ui->window_comboBox);
+    ui->window_comboBox->clear();
+
+    const QList<QCapturableWindow> all = QWindowCapture::capturableWindows();
+    for (const QCapturableWindow &w : all) {
+        const QString d = w.description().trimmed();
+        if (d.isEmpty() || d.startsWith("XCamScreen"))
+            continue;
+        windowList.append(w);
+        ui->window_comboBox->addItem(d);
+    }
+    if (windowList.isEmpty())
+        ui->window_comboBox->addItem("No windows found");
+
+    const int i = ui->window_comboBox->findText(prev);
+    if (i >= 0)
+        ui->window_comboBox->setCurrentIndex(i);
+}
+
+void CameraMainWindow::setupWindowMode()
+{
+    releaseAllVideoSources();
+
+    const int idx = ui->window_comboBox->currentIndex();
+    if (idx < 0 || idx >= windowList.size()) {
+        ui->capture_photo_pushButton->setEnabled(false);
+        if (statusLabel)
+            statusLabel->setText("No window to capture - open the window you want and press F5");
+        return;
+    }
+
+    windowCapture = new QWindowCapture(this);
+    windowCapture->setWindow(windowList.at(idx));
+    connect(windowCapture, &QWindowCapture::errorOccurred, this,
+            [this](QWindowCapture::Error, const QString &msg){
+                toast("Window capture: " + msg, kRed);
+            });
+
+    captureSession.setWindowCapture(windowCapture);
+    captureSession.setVideoOutput(ui->video_widget);
+
+    setupAudioFromSelection();
+
+    windowCapture->start();
+    ui->capture_photo_pushButton->setEnabled(false);
+}
+
+void CameraMainWindow::setupAudioMode()
+{
+    releaseAllVideoSources();
+    captureSession.setVideoOutput(nullptr);
+
+    {
+        QSignalBlocker b(ui->record_audio_checkBox);
+        ui->record_audio_checkBox->setChecked(true);      // audio-only needs the microphone
+    }
+    setupAudioFromSelection();
+    ui->capture_photo_pushButton->setEnabled(false);
+
+    ui->audio_mode_hint->setText(QString("Format: %1  (change it in Output / Export settings)")
+                                     .arg(ExportProfileUtil::audioSummary(exportProfile)));
+    if (!audioInput && statusLabel)
+        statusLabel->setText("No microphone found");
+}
+
+// -------------------------------------------------------------
+// Per-mode enabling + frame-rate capability
+// -------------------------------------------------------------
+void CameraMainWindow::updateSourceEnabling()
+{
+    const int  mode = ui->mode_comboBox->currentData().toInt();
+    const bool idle = !(isRecording || countdownActive);
+    const bool av   = (mode != 4);
+
+    ui->mode_comboBox->setEnabled(idle);
+    ui->camera_comboBox->setEnabled(idle && (mode == 0 || mode == 2));
+    ui->screen_comboBox->setEnabled(idle && (mode == 1 || mode == 2));
+    ui->window_comboBox->setEnabled(idle && mode == 3);
+    ui->mic_comboBox->setEnabled(idle);
+
+    ui->record_audio_checkBox->setEnabled(idle && av);
+    ui->resolution_comboBox->setEnabled(idle && av);
+    ui->fps_comboBox->setEnabled(idle && av);
+    ui->bitrate_comboBox->setEnabled(idle && av);
+    ui->hardware_acceleration_checkBox->setEnabled(idle);
+    ui->show_live_preview_checkBox->setEnabled(idle && av);
+}
+
+void CameraMainWindow::updateFpsOptions()
+{
+    auto *model = qobject_cast<QStandardItemModel *>(ui->fps_comboBox->model());
+    if (!model)
+        return;
+
+    const int mode = ui->mode_comboBox->currentData().toInt();
+    double maxFps = 144.0;
+    QString limitedBy = "source";
+
+    if (mode == 0) {
+        const int ci = ui->camera_comboBox->currentIndex();
+        if (ci >= 0 && ci < cameraDevices.size()) {
+            const QSize want = ui->resolution_comboBox->currentData().toSize();
+            double exact = 0.0, any = 0.0;
+            const auto formats = cameraDevices.at(ci).videoFormats();
+            for (const QCameraFormat &f : formats) {
+                any = qMax(any, double(f.maxFrameRate()));
+                if (want.isValid() && f.resolution() == want)
+                    exact = qMax(exact, double(f.maxFrameRate()));
+            }
+            maxFps = exact > 0.0 ? exact : any;
+            if (maxFps <= 0.0)
+                maxFps = 30.0;
+            limitedBy = "camera";
+        }
+    } else if (mode == 1 || mode == 2) {
+        const int si = ui->screen_comboBox->currentIndex();
+        maxFps = (si >= 0 && si < screenList.size()) ? screenList.at(si)->refreshRate() : 60.0;
+        limitedBy = "display";
+    } else if (mode == 3) {
+        maxFps = 0.0;
+        for (QScreen *s : screenList)
+            maxFps = qMax(maxFps, double(s->refreshRate()));
+        if (maxFps <= 0.0)
+            maxFps = 60.0;
+        limitedBy = "display";
+    }
+    maxFps = qMax(maxFps, 24.0);
+
+    int highestOk = -1;
+    for (int i = 0; i < model->rowCount(); ++i) {
+        QStandardItem *it = model->item(i);
+        if (!it)
+            continue;
+        const bool ok = ui->fps_comboBox->itemData(i).toInt() <= maxFps + 1.0;
+        it->setEnabled(ok);
+        it->setToolTip(ok ? QString() : QString("Not supported by this %1 (max about %2 fps)")
+                                            .arg(limitedBy).arg(qRound(maxFps)));
+        if (ok)
+            highestOk = i;
+    }
+
+    const int cur = ui->fps_comboBox->currentIndex();
+    QStandardItem *curItem = model->item(cur);
+    if (curItem && !curItem->isEnabled() && highestOk >= 0) {
+        QSignalBlocker b(ui->fps_comboBox);
+        ui->fps_comboBox->setCurrentIndex(highestOk);
+    }
+}
+
+void CameraMainWindow::updateExportSummary()
+{
+    ui->export_summary_label->setText(ExportProfileUtil::summary(exportProfile));
+    ui->export_summary_label->setToolTip("Audio-only: " + ExportProfileUtil::audioSummary(exportProfile));
+}
+
+// -------------------------------------------------------------
+// Settings / System check
+// -------------------------------------------------------------
+GeneralPrefs CameraMainWindow::currentGeneral() const
+{
+    GeneralPrefs g;
+    g.outputDir  = customOutputDir;
+    g.filePrefix = filePrefix;
+    g.countdown  = countdownSeconds;
+    g.hideWindow = hideWhileRecording;
+    g.audioKbps  = audioKbps;
+    g.darkTheme  = ThemeManager::instance().isDark();
+    return g;
+}
+
+void CameraMainWindow::openSettings(int tab)
+{
+    if (isRecording || countdownActive) {
+        toast("Stop recording to change settings", kAmber);
+        return;
+    }
+
+    SettingsDialog dlg(currentGeneral(), exportProfile, this, SettingsDialog::Tab(tab));
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+
+    const GeneralPrefs n = dlg.general();
+    customOutputDir    = n.outputDir;
+    filePrefix         = n.filePrefix;
+    countdownSeconds   = n.countdown;
+    hideWhileRecording = n.hideWindow;
+    audioKbps          = n.audioKbps;
+
+    for (QAction *a : countdownGroup->actions())
+        a->setChecked(a->data().toInt() == countdownSeconds);
+    for (QAction *a : audioGroup->actions())
+        a->setChecked(a->data().toInt() == audioKbps);
+    actHideWindow->setChecked(hideWhileRecording);
+
+    exportProfile = dlg.profile();
+    ExportProfileUtil::save(exportProfile);
+    updateExportSummary();
+    if (ui->mode_comboBox->currentData().toInt() == 4)
+        ui->audio_mode_hint->setText(QString("Format: %1  (change it in Output / Export settings)")
+                                         .arg(ExportProfileUtil::audioSummary(exportProfile)));
+
+    ThemeManager::instance().setMode(n.darkTheme ? ThemeManager::Mode::Dark : ThemeManager::Mode::Light);
+    for (QAction *a : themeGroup->actions())
+        a->setChecked((a->text().startsWith("Dark")) == n.darkTheme);
+
+    saveSettings();
+    toast("Settings saved  ·  " + ExportProfileUtil::summary(exportProfile), kGreen);
+}
+
+void CameraMainWindow::openSystemCheck()
+{
+    if (isRecording || countdownActive) {
+        toast("Stop recording before running the system check", kAmber);
+        return;
+    }
+    SystemCheckDialog dlg(ui->screen_comboBox->currentIndex(), this);
+    connect(&dlg, &SystemCheckDialog::applyRecommended, this, &CameraMainWindow::applyRecommendedSettings);
+    dlg.exec();
+}
+
+void CameraMainWindow::applyRecommendedSettings(QSize resolution, int fps)
+{
+    if (isRecording || countdownActive)
+        return;
+
+    {
+        QSignalBlocker b1(ui->resolution_comboBox);
+        QSignalBlocker b2(ui->fps_comboBox);
+        QSignalBlocker b3(ui->bitrate_comboBox);
+
+        // largest listed resolution that does not exceed the recommendation
+        int best = -1;
+        qint64 bestArea = -1;
+        const qint64 want = qint64(resolution.width()) * resolution.height();
+        for (int i = 0; i < ui->resolution_comboBox->count(); ++i) {
+            const QSize sz = ui->resolution_comboBox->itemData(i).toSize();
+            if (!sz.isValid())
+                continue;
+            const qint64 a = qint64(sz.width()) * sz.height();
+            if (a <= want && a > bestArea) { best = i; bestArea = a; }
+        }
+        if (best >= 0)
+            ui->resolution_comboBox->setCurrentIndex(best);
+        selectInt(ui->fps_comboBox, fps);
+        ui->bitrate_comboBox->setCurrentIndex(0);          // Auto
+    }
+
+    updateFpsOptions();                                    // may lower fps if the source cannot do it
+    onQualityChanged();                                    // re-selects the camera format for camera mode
+    toast(QString("Applied: %1 @ %2 fps")
+              .arg(ui->resolution_comboBox->currentText())
+              .arg(ui->fps_comboBox->currentData().toInt()), kGreen);
+}
+
+void CameraMainWindow::resetLayout()
+{
+    restoreState(defaultDockState);
+    for (QDockWidget *d : { ui->dockScenes, ui->dockSources, ui->dockAudio,
+                            ui->dockControls, ui->dockQuality, ui->dockPip })
+        d->show();
+    ui->dockQuality->raise();
+}
+
+// -------------------------------------------------------------
+// Theme-aware SVG icons
+// -------------------------------------------------------------
+void CameraMainWindow::applyIcons()
+{
+    auto I = [](const char *n) { return ThemeManager::icon(QString::fromLatin1(n)); };
+    const QSize small(18, 18);
+
+    // Source modes
+    const char *modeIcons[] = { "camera", "screen", "camscreen", "window", "audio" };
+    for (int i = 0; i < ui->mode_comboBox->count() && i < 5; ++i)
+        ui->mode_comboBox->setItemIcon(i, I(modeIcons[i]));
+
+    // PiP choices
+    const char *posIcons[] = { "bottom_right", "bottom_left", "top_right", "top_left" };
+    for (int i = 0; i < ui->pip_position_comboBox->count() && i < 4; ++i)
+        ui->pip_position_comboBox->setItemIcon(i, I(posIcons[i]));
+    ui->pip_shape_comboBox->setItemIcon(0, I("square"));
+    ui->pip_shape_comboBox->setItemIcon(1, I("circle"));
+
+    // Buttons
+    auto setBtn = [&](QAbstractButton *b, const char *n) {
+        b->setIcon(I(n));
+        b->setIconSize(small);
+    };
+    setBtn(ui->start_record_pushButton, "start");
+    setBtn(ui->stop_record_pushButton,  "stop");
+    setBtn(ui->capture_photo_pushButton,"camera1");
+    setBtn(ui->settingsButton,          "settings");
+    setBtn(ui->systemCheckButton,       "system");
+    setBtn(ui->openFolderButton,        "folder");
+    setBtn(ui->exitButton,              "exit");
+    setBtn(ui->exportButton,            "export");
+    setBtn(ui->sceneAddButton,          "plus");
+    setBtn(ui->sceneRemoveButton,       "minus");
+    setBtn(ui->micMuteButton,           micMuted ? "mute" : "mic");
+
+    // Check boxes
+    setBtn(ui->hardware_acceleration_checkBox, "hardware");
+    setBtn(ui->show_live_preview_checkBox,     "preview");
+    setBtn(ui->pip_floating_checkBox,          "floating_window");
+    setBtn(ui->record_audio_checkBox,          "mic");
+
+    // Icon labels
+    auto setLbl = [&](QLabel *l, const char *n, int px = 20) {
+        l->setPixmap(I(n).pixmap(px, px));
+        l->setScaledContents(false);
+    };
+    setLbl(ui->src_mode_icon,   "scene");
+    setLbl(ui->src_cam_icon,    "camera");
+    setLbl(ui->src_screen_icon, "screen1");
+    setLbl(ui->src_window_icon, "window");
+    setLbl(ui->src_mic_icon,    "mic");
+    setLbl(ui->mix_mic_icon,    "mic");
+    setLbl(ui->audio_mode_icon, "audio", 72);
+
+    // Scene list
+    for (int i = 0; i < ui->scenes_listWidget->count(); ++i)
+        ui->scenes_listWidget->item(i)->setIcon(I("scene"));
+
+    ui->scenes_listWidget->setIconSize(small);
+    ui->sceneAddButton->setToolTip("Add a scene from the current settings");
+    ui->sceneRemoveButton->setToolTip("Remove the selected scene");
+    ui->micMuteButton->setToolTip(micMuted ? "Unmute microphone" : "Mute microphone");
+}
+
+// -------------------------------------------------------------
+// Scenes  (a scene = saved source + quality + PiP setup you can switch to in one click)
+// -------------------------------------------------------------
+CameraMainWindow::Scene CameraMainWindow::captureScene(const QString &name) const
+{
+    Scene s;
+    s.name    = name;
+    s.mode    = ui->mode_comboBox->currentData().toInt();
+    s.camera  = ui->camera_comboBox->currentText();
+    s.mic     = ui->mic_comboBox->currentText();
+    s.window  = ui->window_comboBox->currentText();
+    s.screen  = ui->screen_comboBox->currentIndex();
+    s.res     = ui->resolution_comboBox->currentData().toSize();
+    s.fps     = ui->fps_comboBox->currentData().toInt();
+    s.bitrate = ui->bitrate_comboBox->currentData().toInt();
+    s.pipPos  = ui->pip_position_comboBox->currentIndex();
+    s.pipSize = ui->pip_size_slider->value();
+    s.pipShape= ui->pip_shape_comboBox->currentIndex();
+    s.pipShow = pipWanted;
+    return s;
+}
+
+void CameraMainWindow::loadScenes()
+{
+    QSettings s;
+    scenes.clear();
+    const int n = s.beginReadArray("scenes");
+    for (int i = 0; i < n; ++i) {
+        s.setArrayIndex(i);
+        Scene sc;
+        sc.name    = s.value("name").toString();
+        sc.mode    = s.value("mode", 0).toInt();
+        sc.camera  = s.value("camera").toString();
+        sc.mic     = s.value("mic").toString();
+        sc.window  = s.value("window").toString();
+        sc.screen  = s.value("screen", 0).toInt();
+        sc.res     = s.value("res", QSize(1920, 1080)).toSize();
+        sc.fps     = s.value("fps", 30).toInt();
+        sc.bitrate = s.value("bitrate", 0).toInt();
+        sc.pipPos  = s.value("pipPos", 0).toInt();
+        sc.pipSize = s.value("pipSize", 25).toInt();
+        sc.pipShape= s.value("pipShape", 0).toInt();
+        sc.pipShow = s.value("pipShow", true).toBool();
+        if (!sc.name.isEmpty())
+            scenes.append(sc);
+    }
+    s.endArray();
+
+    if (scenes.isEmpty()) {
+        const struct { const char *name; int mode; } defs[] = {
+            { "Camera", 0 }, { "Screen", 1 }, { "Camera + Screen", 2 },
+            { "Window", 3 }, { "Audio only", 4 },
+        };
+        for (const auto &d : defs) {
+            Scene sc;
+            sc.name = d.name;
+            sc.mode = d.mode;
+            scenes.append(sc);
+        }
+    }
+    activeScene = qBound(0, QSettings().value("scenes/active", 0).toInt(), int(scenes.size()) - 1);
+    populateScenesList();
+}
+
+void CameraMainWindow::saveScenes() const
+{
+    QSettings s;
+    s.remove("scenes");
+    s.beginWriteArray("scenes", scenes.size());
+    for (int i = 0; i < scenes.size(); ++i) {
+        s.setArrayIndex(i);
+        const Scene &sc = scenes.at(i);
+        s.setValue("name", sc.name);
+        s.setValue("mode", sc.mode);
+        s.setValue("camera", sc.camera);
+        s.setValue("mic", sc.mic);
+        s.setValue("window", sc.window);
+        s.setValue("screen", sc.screen);
+        s.setValue("res", sc.res);
+        s.setValue("fps", sc.fps);
+        s.setValue("bitrate", sc.bitrate);
+        s.setValue("pipPos", sc.pipPos);
+        s.setValue("pipSize", sc.pipSize);
+        s.setValue("pipShape", sc.pipShape);
+        s.setValue("pipShow", sc.pipShow);
+    }
+    s.endArray();
+    s.setValue("scenes/active", activeScene);
+}
+
+void CameraMainWindow::populateScenesList()
+{
+    QSignalBlocker b(ui->scenes_listWidget);
+    ui->scenes_listWidget->clear();
+    for (const Scene &sc : scenes) {
+        auto *it = new QListWidgetItem(ThemeManager::icon("scene"), sc.name);
+        it->setFlags(it->flags() | Qt::ItemIsEditable);
+        ui->scenes_listWidget->addItem(it);
+    }
+    if (activeScene >= 0 && activeScene < ui->scenes_listWidget->count())
+        ui->scenes_listWidget->setCurrentRow(activeScene);
+}
+
+void CameraMainWindow::applyScene(int row)
+{
+    if (row < 0 || row >= scenes.size())
+        return;
+    if (isRecording || countdownActive) {
+        toast("Stop recording before switching scenes", kAmber);
+        QSignalBlocker b(ui->scenes_listWidget);
+        ui->scenes_listWidget->setCurrentRow(activeScene);
+        return;
+    }
+
+    const Scene sc = scenes.at(row);
+    activeScene = row;
+
+    {
+        QSignalBlocker b1(ui->mode_comboBox);
+        QSignalBlocker b2(ui->camera_comboBox);
+        QSignalBlocker b3(ui->screen_comboBox);
+        QSignalBlocker b4(ui->window_comboBox);
+        QSignalBlocker b5(ui->mic_comboBox);
+        QSignalBlocker b6(ui->resolution_comboBox);
+        QSignalBlocker b7(ui->fps_comboBox);
+        QSignalBlocker b8(ui->bitrate_comboBox);
+        QSignalBlocker b9(ui->pip_position_comboBox);
+        QSignalBlocker b10(ui->pip_size_slider);
+        QSignalBlocker b11(ui->pip_shape_comboBox);
+
+        ui->mode_comboBox->setCurrentIndex(qBound(0, sc.mode, ui->mode_comboBox->count() - 1));
+
+        int i = ui->camera_comboBox->findText(sc.camera);
+        if (i >= 0) ui->camera_comboBox->setCurrentIndex(i);
+        i = ui->mic_comboBox->findText(sc.mic);
+        if (i >= 0) ui->mic_comboBox->setCurrentIndex(i);
+        i = ui->window_comboBox->findText(sc.window);
+        if (i >= 0) ui->window_comboBox->setCurrentIndex(i);
+        if (sc.screen >= 0 && sc.screen < ui->screen_comboBox->count())
+            ui->screen_comboBox->setCurrentIndex(sc.screen);
+
+        selectSize(ui->resolution_comboBox, sc.res);
+        selectInt(ui->bitrate_comboBox, sc.bitrate);
+        selectInt(ui->fps_comboBox, sc.fps);
+
+        ui->pip_position_comboBox->setCurrentIndex(qBound(0, sc.pipPos, ui->pip_position_comboBox->count() - 1));
+        ui->pip_size_slider->setValue(sc.pipSize);
+        ui->pip_shape_comboBox->setCurrentIndex(qBound(0, sc.pipShape, ui->pip_shape_comboBox->count() - 1));
+    }
+    pipWanted = sc.pipShow;
+
+    onModeChanged(ui->mode_comboBox->currentIndex());     // rebuilds the pipeline for this scene
+    updateStatusText();
+    toast("Scene: " + sc.name, kBlue);
+}
+
+void CameraMainWindow::onSceneClicked(QListWidgetItem *item)
+{
+    if (item)
+        applyScene(ui->scenes_listWidget->row(item));
+}
+
+void CameraMainWindow::onSceneRenamed(QListWidgetItem *item)
+{
+    if (!item)
+        return;
+    const int row = ui->scenes_listWidget->row(item);
+    if (row < 0 || row >= scenes.size())
+        return;
+    const QString name = item->text().trimmed();
+    if (name.isEmpty()) {
+        QSignalBlocker b(ui->scenes_listWidget);
+        item->setText(scenes.at(row).name);              // empty names are not allowed
+        return;
+    }
+    scenes[row].name = name;
+}
+
+void CameraMainWindow::addScene()
+{
+    if (isRecording || countdownActive)
+        return;
+    scenes.append(captureScene(QString("Scene %1").arg(scenes.size() + 1)));
+    activeScene = scenes.size() - 1;
+    populateScenesList();
+    toast("Scene added from the current settings  (double-click to rename)", kGreen);
+}
+
+void CameraMainWindow::removeScene()
+{
+    if (isRecording || countdownActive)
+        return;
+    const int row = ui->scenes_listWidget->currentRow();
+    if (row < 0 || row >= scenes.size())
+        return;
+    if (scenes.size() <= 1) {
+        toast("Keep at least one scene", kAmber);
+        return;
+    }
+    scenes.removeAt(row);
+    activeScene = qBound(0, row - 1, int(scenes.size()) - 1);
+    populateScenesList();
+}
+
+void CameraMainWindow::showSceneMenu(const QPoint &pos)
+{
+    QListWidgetItem *item = ui->scenes_listWidget->itemAt(pos);
+    if (!item)
+        return;
+    const int row = ui->scenes_listWidget->row(item);
+
+    QMenu menu(this);
+    QAction *update = menu.addAction("Update from current settings");
+    QAction *rename = menu.addAction("Rename");
+    QAction *remove = menu.addAction("Delete");
+    QAction *chosen = menu.exec(ui->scenes_listWidget->viewport()->mapToGlobal(pos));
+
+    if (chosen == update) {
+        if (isRecording || countdownActive)
+            return;
+        scenes[row] = captureScene(scenes.at(row).name);
+        toast("Scene updated: " + scenes.at(row).name, kGreen);
+    } else if (chosen == rename) {
+        ui->scenes_listWidget->editItem(item);
+    } else if (chosen == remove) {
+        ui->scenes_listWidget->setCurrentRow(row);
+        removeScene();
+    }
 }

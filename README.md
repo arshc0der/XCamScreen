@@ -52,6 +52,16 @@ Designed for **teachers, gamers, content creators, professionals, and students**
 | 🎥 Camera Mode | Records webcam video                   |
 | 🖥 Screen Mode | Captures desktop screen                |
 | 🔳 PiP Mode    | Records webcam + screen simultaneously |
+| 🪟 Window Mode | Records a single application window    |
+| 🎙 Audio Mode  | Audio-only recording (M4A / MP3 / FLAC / WAV ...) |
+
+### 🔹 New in 3.0 (OBS-style)
+
+* 🌗 **Dark (black) / Light (white) themes**, dockable OBS-style panels, scenes, audio mixer with level meter
+* 🎞 **Export options**: MP4 / MKV / MOV / WebM / AVI, H.264 / H.265 / VP9 / AV1 - only what your PC can encode
+* 🩺 **System Check**: detects displays, cameras, FPS limits and encoders, benchmarks capture and recommends settings
+* 🖥 Multi-display and per-window capture
+* 🧩 All icons are SVG and follow the theme
 
 ### 🔹 Additional Capabilities
 
@@ -110,7 +120,8 @@ git clone https://github.com/arshc0der/XCamScreen.git
 cd XCamScreen
 ```
 
-> Requires **Qt 6.8 or newer** (Widgets + Multimedia + FFmpeg backend), a C++17 compiler and **qmake**.
+> Requires **Qt 6.8 or newer** (Widgets + Multimedia + **SVG** + FFmpeg backend), a C++17 compiler and **qmake**.
+> When deploying, make sure `windeployqt` also ships the `qsvg` image-format and icon-engine plugins (it does by default when `svg` is in `QT`).
 > Open `camera.pro` in Qt Creator and build, or run `qmake camera.pro && make`.
 
 ---

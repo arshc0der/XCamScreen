@@ -1,10 +1,10 @@
-QT       += core gui multimedia multimediawidgets
+QT       += core gui multimedia multimediawidgets svg
 
 greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
 
 CONFIG += c++17
 
-VERSION = 2.0.0
+VERSION = 3.0.0
 QMAKE_TARGET_PRODUCT     = XCamScreen
 QMAKE_TARGET_DESCRIPTION = Camera and Screen Recorder
 
@@ -16,12 +16,22 @@ SOURCES += \
     main.cpp \
     camera_mainwindow.cpp \
     pip_float_window.cpp \
-    overlay_window.cpp
+    overlay_window.cpp \
+    theme.cpp \
+    export_profile.cpp \
+    audio_meter.cpp \
+    settings_dialog.cpp \
+    system_check_dialog.cpp
 
 HEADERS += \
     camera_mainwindow.h \
     pip_float_window.h \
-    overlay_window.h
+    overlay_window.h \
+    theme.h \
+    export_profile.h \
+    audio_meter.h \
+    settings_dialog.h \
+    system_check_dialog.h
 
 FORMS += \
     camera_mainwindow.ui \
