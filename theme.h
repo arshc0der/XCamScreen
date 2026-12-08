@@ -6,8 +6,12 @@
 
 #include <QObject>
 #include <QColor>
+#include <QFont>
 #include <QIcon>
 #include <QString>
+
+class QWidget;
+class QEvent;
 
 class ThemeManager : public QObject
 {
@@ -30,6 +34,10 @@ public:
     // Loads the saved choice (default: dark) and applies it to the QApplication.
     void init();
     void setMode(Mode mode);               // applies, saves and emits themeChanged()
+    void reload();                         // re-apply after the custom colours in QSettings changed
+
+    // Window frame: black title bar in dark mode, white in light mode (Windows 10/11).
+    void applyTitleBar(QWidget *window);
 
     // ":/res/icons/<dark|light>/<name>.svg"
     static QString iconPath(const QString &name);
@@ -38,12 +46,16 @@ public:
 signals:
     void themeChanged();
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     ThemeManager() = default;
     void apply();
     QString buildStyleSheet() const;
 
     Mode   m_mode = Mode::Dark;
+    QFont  m_defaultFont;
     Colors m_colors;
 };
 

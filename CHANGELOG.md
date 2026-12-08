@@ -1,5 +1,81 @@
 # Changelog
 
+## 4.2.0  (fixes from user feedback)
+
+### Fixed: screen recording artifacts / "hardware acceleration does nothing"
+- **The hardware-encoding switch now really works.** Qt only disables GPU encoders when the environment variable is set to a non-empty value, but on Windows an empty variable is deleted - so unchecking the option never took effect. It now uses a valid value, and changing it offers an immediate **restart**.
+- **Software encoding is now the default** (GPU encoding is opt-in) because some GPU / driver combinations (reported on RTX 50 series) produce corrupted frames.
+- **New "Compatibility" screen capture engine** (default; Settings -> Capture). It grabs the screen in software instead of Qt's DXGI path, avoiding the glitches that appeared whenever the mouse moved. The old engine is still available as "Native Qt capture".
+
+### New: click effect + cursor options (recorded into the video)
+- **Red ripple wherever you click** (left / right / middle button), with a short solid dot at the moment of the click. Color presets (red, orange, yellow, green, blue, pink) or any custom color, 4 sizes.
+- Optional **yellow halo** around the cursor and a **cursor on/off** switch.
+- Quick toggles in the Recording menu.
+- Needs the Compatibility engine (Windows).
+
+### New: NVIDIA Broadcast / OBS Virtual Camera / other DirectShow cameras
+- These cameras are DirectShow-only, so Qt's camera list cannot see them. XCamScreen now lists them too (marked "(DirectShow)") and records them, including background and filter effects.
+- Needs `ffmpeg.exe` (next to the app, on PATH, or set in Settings -> Capture). Install: `winget install Gyan.FFmpeg`.
+
+## 4.1.0
+
+### Background replacement + video filters (Camera source)
+- **Background panel** (right side): replace your background with
+  - **Blur** (adjustable strength)
+  - a **solid color**
+  - **10 built-in preset backgrounds** (Studio dark, Ocean, Sunset, Forest, Soft office, Starry night, Clean white, Tech grid, Warm studio, Slate)
+  - **your own image**
+- **Person detection**: *Learned background* (capture the empty room once, no screen needed - keep the camera still), **green screen** or **blue screen**. Sensitivity and edge-softness sliders; processing quality Low / Medium / High.
+- **Video Filters panel**: mirror, brightness, contrast, saturation and looks (black and white, sepia, warm, cool).
+- Effects are applied **before recording**: what you see in the preview is what is saved in the file. Photos taken while effects are on include them.
+- Settings are remembered between launches.
+
+Notes: needs Qt 6.8+ (`QVideoFrameInput`). Use a **Release** build for smooth effects. Camera Controls (zoom/exposure/focus) and the PiP bubble do not use the effects pipeline.
+
+## 4.0.0
+
+### More control for the user
+- **Editable hotkeys**: set your own keys for Start/Stop, Pause/Resume and Photo/Screenshot (Settings -> Hotkeys). Duplicate keys are rejected.
+- **Settings -> Behavior**:
+  - closing the window keeps XCamScreen running in the system tray
+  - start with Windows (launches minimised to the tray)
+  - beep when recording starts / stops
+  - open the folder when a recording is finished
+  - save files into a sub-folder per day
+  - **file name pattern** with tokens `{prefix} {mode} {date} {time} {res} {fps}` (existing files are never overwritten)
+  - screenshot format (PNG or JPG)
+  - choose the free-disk threshold at which recording stops safely
+- **Settings -> Appearance**: accent color presets and **interface text size**.
+- **Markers** (F7): drop a timestamped marker while recording; saved next to the video as `<file>.markers.txt`.
+- **Screenshot in 3 seconds** (Recording menu).
+- **Scene hotkeys**: Ctrl+1 ... Ctrl+9 switch scenes (View -> Switch Scene).
+- Recording Manager now also lists files inside the per-day sub-folders.
+
+## 3.1.0
+
+### New panels (right side, tabbed; View -> Panels)
+- **Tracking / Guides**: experimental **face tracking** with live boxes on the preview, plus rule-of-thirds, center-cross and safe-area guides. Preview only - nothing is burned into recordings.
+- **Camera Controls**: zoom, exposure, white balance, focus mode and manual focus distance. Controls your camera/driver does not support are greyed out.
+- **Stats**: preview FPS, CPU, memory, recording time, file size, live bitrate, free disk, output format.
+
+### New tools
+- **Recording Manager** (Ctrl+Shift+R): browse all recordings, photos and screenshots; open, show in folder, delete (recycle bin).
+- **Auto-stop timer** (Recording menu): stop automatically after 5 min - 2 h.
+- **Export / Import all settings** to an `.ini` file (File menu) to copy a setup to another PC.
+
+### Face tracking engines
+- **Built-in** (default): skin-tone blob tracker, no extra libraries. Can be fooled by hands or skin-coloured walls.
+- **OpenCV** (optional): real Haar-cascade detector. Build with `qmake OPENCV_DIR=... OPENCV_LIBS=...` and put `haarcascade_frontalface_default.xml` next to the .exe.
+
+## 3.0.1
+
+- **Fixed build error**: `QVBoxLayout::setStretch(QString)` (layout stretch is now written the way `uic` expects).
+- **Black window frame**: the title bar and border are black in dark mode and white in light mode (Windows 10/11); also applied to Settings and System Check windows.
+- **Settings -> Appearance**: dark / light theme, custom accent color, custom window background color, preview background color and a background image. "Reset appearance" restores the defaults.
+- **Pause / Resume** recording (F8 or the Pause button); the timer excludes paused time.
+- **Screenshots**: Take Photo (F10) now takes a screenshot of the selected display in Screen, Cam + Screen and Window modes.
+- Layout fixes: thin header, large preview, balanced bottom panels.
+
 ## 3.0.0
 
 ### OBS-style interface

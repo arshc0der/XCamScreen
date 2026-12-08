@@ -24,6 +24,11 @@
 #include <QVideoWidget>
 #include "pip_float_window.h"
 #include "export_profile.h"
+#include "system_stats.h"
+#include "video_fx.h"
+#include "screen_grab.h"
+#include "dshow_camera.h"
+#include <QPointer>
 #include "settings_dialog.h"
 
 class QCloseEvent;
@@ -34,6 +39,9 @@ class QSlider;
 class QMediaDevices;
 class OverlayWindow;
 class AudioLevelMonitor;
+class FaceTracker;
+class PreviewOverlay;
+class QVideoFrame;
 class QListWidgetItem;
 
 namespace Ui {
@@ -97,6 +105,15 @@ private slots:
     void removeScene();
     void showSceneMenu(const QPoint &pos);
     void toggleMicMute();
+    void pauseResumeRecording();
+    void applyPreviewBackground();
+    void onPreviewFrame(const QVideoFrame &frame);
+    void updateStats();
+    void openRecordingManager();
+    void exportSettingsFile();
+    void importSettingsFile();
+    void addMarker();
+    void updateFxFromUi();
 
 private:
     // ---- construction helpers ----
@@ -121,6 +138,34 @@ private:
     void updateFpsOptions();            // greys out frame rates the source cannot deliver
     void updateSourceEnabling();        // per-mode enabling of the source combos
     void updateExportSummary();
+    void setupFeatureDocks();           // tracking, guides, camera controls, stats
+    void updateCameraControls();
+    void loadExtraPrefs();              // behaviour / hotkey preferences
+    void saveExtraPrefs() const;
+    void applyHotkeys();
+    void applyBehavior();               // start-with-Windows etc.
+
+    // ---- video effects (background replacement, filters) ----
+    void setupFxDocks();
+    void setupCameraFx(int cameraIndex);
+    void releaseFx();
+    FxSettings collectFxSettings() const;
+    void loadFxPrefs();
+    void saveFxPrefs() const;
+    bool fxWanted() const;
+
+    // ---- compatibility screen capture / DirectShow cameras / restart ----
+    void setupCaptureEngines();
+    void setupScreenGrab(int screenIndex);
+    void releaseGrab();
+    GrabOptions grabOptionsFromPrefs() const;
+    void applyCaptureOptions();
+    void setupCameraDshow(int dshowIndex);
+    void rebuildCameraCombo();
+    void refreshDshowCameras();
+    void onDshowListed(const QStringList &names);
+    void restartApplication();
+    qint64 recordedMs() const;          // recording time without paused periods
     GeneralPrefs currentGeneral() const;
 
     // ---- scenes ----
@@ -213,6 +258,34 @@ private:
     int     micVolume          = 80;        // percent
     bool    hideWhileRecording = true;
     bool    micMuted           = false;
+    int     autoStopMinutes    = 0;              // 0 = off
+    GeneralPrefs prefsExtra;                     // behaviour, naming and hotkey preferences
+    int     markerCount        = 0;
+    VideoFxPipeline *fxPipeline    = nullptr;
+    bool    fxActive           = false;          // camera currently runs through the effects pipeline
+    QImage  lastFxImage;
+    ScreenGrabPipeline *grabPipeline = nullptr;
+    bool    grabActive         = false;          // screen is captured by the compatibility engine
+    DirectShowCamera *dshowCam = nullptr;
+    QStringList dshowCameras;                    // DirectShow-only cameras (NVIDIA Broadcast, OBS Virtual Camera...)
+    QString ffmpegExe;
+    QAction *actClickFx        = nullptr;
+    QAction *actHalo           = nullptr;
+    QColor  fxColor            = QColor("#1E88E5");
+    QString fxImagePath;
+    bool    settingsImported   = false;          // an imported file must not be overwritten on exit
+    FaceTracker    *faceTracker    = nullptr;
+    PreviewOverlay *previewOverlay = nullptr;
+    SystemStats     sysStats;
+    QTimer         *statsTimer     = nullptr;
+    QElapsedTimer   previewClock;
+    int             previewFrames  = 0;
+    qint64          lastStatSize   = -1;
+    QPointer<QCamera> camControlsFor;
+    QActionGroup   *autoStopGroup  = nullptr;
+    bool    isPaused           = false;
+    qint64  pausedTotalMs      = 0;
+    QElapsedTimer pauseClock;
     QString filePrefix;                     // empty = automatic
     ExportProfile exportProfile;
     AudioLevelMonitor *levelMonitor = nullptr;
@@ -234,6 +307,8 @@ private:
     // Menu actions
     QAction      *actToggleRecord = nullptr;
     QAction      *actPhoto        = nullptr;
+    QAction      *actPause        = nullptr;
+    QAction      *actMarker       = nullptr;
     QAction      *actHideWindow   = nullptr;
     QAction      *actFullscreen   = nullptr;
     QAction      *actOnTop        = nullptr;

@@ -4,7 +4,22 @@ greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
 
 CONFIG += c++17
 
-VERSION = 3.0.0
+win32: LIBS += -ldwmapi
+
+# ---------------------------------------------------------------
+# OPTIONAL: real face detection with OpenCV (Haar cascade).
+# Without this the built-in colour tracker is used. To enable, pass e.g.
+#   qmake OPENCV_DIR=C:/opencv/build OPENCV_LIBS="-lopencv_world4100"
+# and copy haarcascade_frontalface_default.xml (from OpenCV's data/haarcascades)
+# next to the .exe.
+# ---------------------------------------------------------------
+!isEmpty(OPENCV_DIR) {
+    DEFINES += XCAM_HAVE_OPENCV
+    INCLUDEPATH += $$OPENCV_DIR/include
+    LIBS += -L$$OPENCV_DIR/lib $$OPENCV_LIBS
+}
+
+VERSION = 4.2.0
 QMAKE_TARGET_PRODUCT     = XCamScreen
 QMAKE_TARGET_DESCRIPTION = Camera and Screen Recorder
 
@@ -21,7 +36,14 @@ SOURCES += \
     export_profile.cpp \
     audio_meter.cpp \
     settings_dialog.cpp \
-    system_check_dialog.cpp
+    system_check_dialog.cpp \
+    system_stats.cpp \
+    face_tracker.cpp \
+    preview_overlay.cpp \
+    recordings_dialog.cpp \
+    video_fx.cpp \
+    screen_grab.cpp \
+    dshow_camera.cpp
 
 HEADERS += \
     camera_mainwindow.h \
@@ -31,7 +53,14 @@ HEADERS += \
     export_profile.h \
     audio_meter.h \
     settings_dialog.h \
-    system_check_dialog.h
+    system_check_dialog.h \
+    system_stats.h \
+    face_tracker.h \
+    preview_overlay.h \
+    recordings_dialog.h \
+    video_fx.h \
+    screen_grab.h \
+    dshow_camera.h
 
 FORMS += \
     camera_mainwindow.ui \

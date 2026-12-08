@@ -5,6 +5,26 @@
 #include <QPalette>
 #include <QSettings>
 #include <QStyleFactory>
+#include <QWidget>
+#include <QEvent>
+
+#ifdef Q_OS_WIN
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#  include <dwmapi.h>
+#endif
+
+namespace {
+// blend colour a towards b by t (0..1)
+QColor mix(const QColor &a, const QColor &b, qreal t)
+{
+    return QColor::fromRgbF(a.redF()   + (b.redF()   - a.redF())   * t,
+                            a.greenF() + (b.greenF() - a.greenF()) * t,
+                            a.blueF()  + (b.blueF()  - a.blueF())  * t);
+}
+} // namespace
 
 ThemeManager &ThemeManager::instance()
 {
@@ -16,7 +36,53 @@ void ThemeManager::init()
 {
     const QString saved = QSettings().value("ui/theme", "dark").toString();
     m_mode = (saved == "light") ? Mode::Light : Mode::Dark;
+    m_defaultFont = qApp->font();
+    qApp->installEventFilter(this);          // black title bar for every top-level window
     apply();
+}
+
+void ThemeManager::reload()
+{
+    apply();
+    emit themeChanged();
+}
+
+bool ThemeManager::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::Show && watched->isWidgetType()) {
+        auto *w = static_cast<QWidget *>(watched);
+        const Qt::WindowType type = w->windowType();
+        if (w->isWindow() && (type == Qt::Window || type == Qt::Dialog)
+            && !w->windowFlags().testFlag(Qt::FramelessWindowHint))
+            applyTitleBar(w);
+    }
+    return QObject::eventFilter(watched, event);
+}
+
+void ThemeManager::applyTitleBar(QWidget *window)
+{
+#ifdef Q_OS_WIN
+    if (!window || !window->isWindow())
+        return;
+    const HWND hwnd = reinterpret_cast<HWND>(window->winId());
+    if (!hwnd)
+        return;
+
+    // Windows 10 (1809+) / 11: dark caption + buttons
+    const BOOL dark = isDark() ? TRUE : FALSE;
+    DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof(dark));
+
+    // Windows 11: exact colours (black frame in dark mode)
+    const QColor bar    = isDark() ? QColor("#000000") : QColor("#FFFFFF");
+    const QColor border = isDark() ? QColor("#000000") : QColor("#C9CED4");
+    auto ref = [](const QColor &c) -> COLORREF { return RGB(c.red(), c.green(), c.blue()); };
+    COLORREF caption = ref(bar), text = ref(m_colors.text), edge = ref(border);
+    DwmSetWindowAttribute(hwnd, 35 /*DWMWA_CAPTION_COLOR*/, &caption, sizeof(caption));
+    DwmSetWindowAttribute(hwnd, 36 /*DWMWA_TEXT_COLOR*/,    &text,    sizeof(text));
+    DwmSetWindowAttribute(hwnd, 34 /*DWMWA_BORDER_COLOR*/,  &edge,    sizeof(edge));
+#else
+    Q_UNUSED(window);
+#endif
 }
 
 void ThemeManager::setMode(Mode mode)
@@ -54,6 +120,48 @@ void ThemeManager::apply()
                      QColor("#E4E6EA") };
     }
 
+    // ---- user customisation (Settings -> Appearance) ----
+    {
+        QSettings s;
+        const QColor bg      = QColor(s.value("ui/customBg").toString());
+        const QColor accent  = QColor(s.value("ui/accent").toString());
+        const QColor prevBg  = QColor(s.value("ui/previewBg").toString());
+
+        if (bg.isValid()) {
+            const bool bgDark = bg.lightness() < 128;
+            const QColor white(Qt::white), black(Qt::black);
+            m_colors.window = bg;
+            if (bgDark) {
+                m_colors.panel        = mix(bg, white, 0.05);
+                m_colors.control      = mix(bg, white, 0.10);
+                m_colors.controlHover = mix(bg, white, 0.17);
+                m_colors.border       = mix(bg, white, 0.22);
+                m_colors.text         = QColor("#E8E8E8");
+                m_colors.textDim      = QColor("#8F949A");
+            } else {
+                m_colors.panel        = mix(bg, white, 0.55);
+                m_colors.control      = white;
+                m_colors.controlHover = mix(bg, black, 0.07);
+                m_colors.border       = mix(bg, black, 0.22);
+                m_colors.text         = QColor("#1F2328");
+                m_colors.textDim      = QColor("#5F656C");
+            }
+        }
+        if (accent.isValid())
+            m_colors.accent = accent;
+        if (prevBg.isValid())
+            m_colors.previewBg = prevBg;
+    }
+
+    // UI font size (Settings -> Appearance); 0 = system default
+    {
+        const int fs = QSettings().value("ui/fontSize", 0).toInt();
+        QFont f = m_defaultFont;
+        if (fs >= 8 && fs <= 20)
+            f.setPointSize(fs);
+        qApp->setFont(f);
+    }
+
     qApp->setStyle(QStyleFactory::create("Fusion"));
 
     QPalette p;
@@ -75,6 +183,13 @@ void ThemeManager::apply()
     qApp->setPalette(p);
 
     qApp->setStyleSheet(buildStyleSheet());
+
+    // already-open windows (title bar follows the theme too)
+    const auto windows = QApplication::topLevelWidgets();
+    for (QWidget *w : windows) {
+        if (w->isVisible() && !w->windowFlags().testFlag(Qt::FramelessWindowHint))
+            applyTitleBar(w);
+    }
 }
 
 QString ThemeManager::buildStyleSheet() const

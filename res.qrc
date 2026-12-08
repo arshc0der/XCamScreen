@@ -24,7 +24,10 @@
         <file>res/icons/dark/minus.svg</file>
         <file>res/icons/dark/moon.svg</file>
         <file>res/icons/dark/mute.svg</file>
+        <file>res/icons/dark/palette.svg</file>
+        <file>res/icons/dark/pause.svg</file>
         <file>res/icons/dark/photo.svg</file>
+        <file>res/icons/dark/play.svg</file>
         <file>res/icons/dark/plus.svg</file>
         <file>res/icons/dark/preview.svg</file>
         <file>res/icons/dark/refresh.svg</file>
@@ -64,7 +67,10 @@
         <file>res/icons/light/minus.svg</file>
         <file>res/icons/light/moon.svg</file>
         <file>res/icons/light/mute.svg</file>
+        <file>res/icons/light/palette.svg</file>
+        <file>res/icons/light/pause.svg</file>
         <file>res/icons/light/photo.svg</file>
+        <file>res/icons/light/play.svg</file>
         <file>res/icons/light/plus.svg</file>
         <file>res/icons/light/preview.svg</file>
         <file>res/icons/light/refresh.svg</file>

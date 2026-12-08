@@ -55,6 +55,20 @@ Designed for **teachers, gamers, content creators, professionals, and students**
 | 🪟 Window Mode | Records a single application window    |
 | 🎙 Audio Mode  | Audio-only recording (M4A / MP3 / FLAC / WAV ...) |
 
+### 🔹 New in 4.2
+
+* 🛠 Fixed screen-recording glitches (compatibility capture, working hardware-encoding switch)
+* 🔴 Click effect (red ripple), cursor halo
+* 🎥 NVIDIA Broadcast / OBS Virtual Camera support (via ffmpeg)
+
+### 🔹 New in 4.1
+
+* 🖼 **Background replacement** (blur / color / 10 presets / your image) with green-screen or learned-background detection, plus video filters - recorded into the file
+
+### 🔹 New in 4.0 - see `USER_GUIDE.md` and `CHANGELOG.md`
+
+* ⌨ Editable hotkeys, ⚙ Behavior settings (tray, autostart, file naming, disk threshold), 📍 markers, 🔠 UI text size, accent presets
+
 ### 🔹 New in 3.0 (OBS-style)
 
 * 🌗 **Dark (black) / Light (white) themes**, dockable OBS-style panels, scenes, audio mixer with level meter
@@ -62,6 +76,8 @@ Designed for **teachers, gamers, content creators, professionals, and students**
 * 🩺 **System Check**: detects displays, cameras, FPS limits and encoders, benchmarks capture and recommends settings
 * 🖥 Multi-display and per-window capture
 * 🧩 All icons are SVG and follow the theme
+
+* 🎯 **Face tracking** (experimental), composition guides, camera controls, live stats, recording manager, auto-stop, settings export/import
 
 ### 🔹 Additional Capabilities
 
