@@ -19,7 +19,7 @@ win32: LIBS += -ldwmapi
     LIBS += -L$$OPENCV_DIR/lib $$OPENCV_LIBS
 }
 
-VERSION = 4.2.0
+VERSION = 5.1.0
 QMAKE_TARGET_PRODUCT     = XCamScreen
 QMAKE_TARGET_DESCRIPTION = Camera and Screen Recorder
 
@@ -74,3 +74,22 @@ else: unix:!android: target.path = /opt/$${TARGET}/bin
 RESOURCES += \
     res.qrc
     RC_ICONS = logo.ico
+
+
+# ===================== XCamScreen Studio modules =====================
+# Each feature is an independent module. To remove one (for example if it does not
+# compile on your machine), comment out its include() line - nothing else needs to change.
+INCLUDEPATH += $$PWD/modules
+include(modules/core/core.pri)                    # required: module system, animated SVG icons, Studio Hub
+SOURCES += modules/register_modules.cpp           # required: registers the modules below
+
+include(modules/present/present.pri)              # 1  Presentation Studio (PPT / PDF / images)
+include(modules/whiteboard/whiteboard.pri)        # 2  Instant Whiteboard
+include(modules/cursor/cursor.pri)                # 3  Animated Cursor Studio
+include(modules/webcam/webcam.pri)                # 4  Smart Webcam Studio
+include(modules/zoom/zoom.pri)                    # 5  Smart Zoom
+include(modules/audio/audio.pri)                  # 6  Advanced Audio Studio
+include(modules/transcript/transcript.pri)        # 7  AI Transcript and Subtitles
+include(modules/teleprompter/teleprompter.pri)    # 8  Teleprompter
+include(modules/docgen/docgen.pri)                # 9  Video to Documentation
+include(modules/editor/editor.pri)                # 10 Video Editor Studio

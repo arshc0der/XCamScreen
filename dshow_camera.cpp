@@ -1,5 +1,6 @@
 // ======================= dshow_camera.cpp =======================
 #include "dshow_camera.h"
+#include "modules/core/third_party.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -31,6 +32,10 @@ QString DirectShowCamera::findFfmpeg(const QString &userPath)
     const QString saved = userPath.isEmpty() ? QSettings().value("dshow/ffmpegPath").toString() : userPath;
     if (!saved.isEmpty() && QFileInfo::exists(saved))
         return saved;
+
+    const QString bundled = ThirdParty::ffmpeg();                 // thirdparty/ffmpeg/ (any layout)
+    if (!bundled.isEmpty())
+        return bundled;
 
     const QString local = QCoreApplication::applicationDirPath() + "/ffmpeg.exe";
     if (QFileInfo::exists(local))

@@ -1,6 +1,22 @@
 <RCC>
     <qresource prefix="/">
-        <file>res/logo.png</file>
+        <file>res/anim/audio.svg</file>
+        <file>res/anim/cursor.svg</file>
+        <file>res/anim/docgen.svg</file>
+        <file>res/anim/editor.svg</file>
+        <file>res/anim/present.svg</file>
+        <file>res/anim/studio.svg</file>
+        <file>res/anim/teleprompter.svg</file>
+        <file>res/anim/transcript.svg</file>
+        <file>res/anim/webcam.svg</file>
+        <file>res/anim/whiteboard.svg</file>
+        <file>res/anim/zoom.svg</file>
+        <file>res/cursors/business.svg</file>
+        <file>res/cursors/classic.svg</file>
+        <file>res/cursors/developer.svg</file>
+        <file>res/cursors/education.svg</file>
+        <file>res/cursors/gaming.svg</file>
+        <file>res/cursors/neon.svg</file>
         <file>res/icons/dark/audio.svg</file>
         <file>res/icons/dark/audio_file.svg</file>
         <file>res/icons/dark/bitrate.svg</file>
@@ -87,5 +103,6 @@
         <file>res/icons/light/top_right.svg</file>
         <file>res/icons/light/volume.svg</file>
         <file>res/icons/light/window.svg</file>
+        <file>res/logo.png</file>
     </qresource>
 </RCC>

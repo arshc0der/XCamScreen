@@ -1,5 +1,6 @@
 // ======================= face_tracker.cpp =======================
 #include "face_tracker.h"
+#include "modules/core/third_party.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -143,6 +144,7 @@ cv::CascadeClassifier &cascade(bool *ok)
         const QString name = "haarcascade_frontalface_default.xml";
         const QStringList candidates = {
             QCoreApplication::applicationDirPath() + "/" + name,
+            ThirdParty::haarCascade(),                              // thirdparty/opencv/
             QSettings().value("tracking/cascade").toString(),
         };
         for (const QString &c : candidates)

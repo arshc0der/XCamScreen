@@ -55,6 +55,14 @@ Designed for **teachers, gamers, content creators, professionals, and students**
 | 🪟 Window Mode | Records a single application window    |
 | 🎙 Audio Mode  | Audio-only recording (M4A / MP3 / FLAC / WAV ...) |
 
+### 🔹 New in 5.1
+
+* 📦 Drop-in `thirdparty/` folder: put `ffmpeg.exe` in `thirdparty/ffmpeg/` and everything finds it (see `thirdparty/README.md`)
+
+### 🔹 New in 5.0 - XCamScreen Studio
+
+* 🎬 **10 modules** with animated SVG icons: Presentation, Whiteboard, Cursor Studio, Webcam Studio, Smart Zoom, Audio Studio, Transcript & Subtitles, Teleprompter, Video-to-Documentation, Video Editor - see `MODULES.md`
+
 ### 🔹 New in 4.2
 
 * 🛠 Fixed screen-recording glitches (compatibility capture, working hardware-encoding switch)

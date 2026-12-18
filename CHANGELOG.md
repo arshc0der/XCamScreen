@@ -1,5 +1,31 @@
 # Changelog
 
+## 5.1.0
+
+- **`thirdparty/` drop-in tools**: put `ffmpeg.exe` in `thirdparty/ffmpeg/` (any folder layout, e.g. the `bin` folder of the official zip) and it is found automatically - from the exe folder *and its parent folders*, so it works straight from Qt Creator's build folder. No settings needed.
+- Optional tools detected the same way: `thirdparty/whisper/` (whisper-cli.exe + ggml model -> offline transcripts are pre-filled), `thirdparty/rnnoise/` (*.rnnn -> AI noise reduction when muxing audio), `thirdparty/opencv/` (face-tracking cascade).
+- **Studio Hub "Tools" panel**: shows what was found (green) / what is optional (orange) / what is missing (red) with where to get it, plus **Open thirdparty folder** and **Check again** buttons.
+- NVIDIA Broadcast / OBS Virtual Camera now work as soon as FFmpeg is in `thirdparty/ffmpeg/` (restart once).
+- `deploy.bat` copies `thirdparty` next to the exe and runs `windeployqt`.
+- Includes the compile fixes from your build (audio + cursor modules).
+
+## 5.0.0 - XCamScreen Studio
+
+Ten independent feature modules with animated SVG icons, a Studio Hub and a Studio dock/menu.
+
+1. **Presentation Studio** - open PowerPoint (needs PowerPoint), PDF (needs the Qt PDF module) and images; fullscreen/windowed slideshow, fade, laser, pen, highlighter, eraser, black/white screen, presenter notes, "Present and record".
+2. **Instant Whiteboard** - global hotkey, draw over any app, pen/highlighter/eraser/shapes/text/laser, undo/redo, freeze screen, blank boards, pages, temporary ink, PNG/PDF export. Toolbar is hidden from recordings.
+3. **Animated Cursor Studio** - 6 SVG cursor themes + custom SVG, click animations, trail, spotlight, magnifier, smoothing, cursor data saved as `.cursor.json`.
+4. **Smart Webcam Studio** - camera composited into the recording: PiP / side by side / presenter / webcam only, circle/rounded/rect frames, borders, shadow, mirror, zoom, virtual background, 2 cameras, presets.
+5. **Smart Zoom** - live auto-zoom on clicks, hotkey zoom, excluded regions, plus a zoom editor that renders a zoomed copy.
+6. **Advanced Audio Studio** - separate mic + system audio tracks (WASAPI), meters, noise gate, monitoring, silence detection, multi-track muxing.
+7. **AI Transcript and Subtitles** - offline whisper.cpp transcription (you download the engine), editable subtitles, SRT/VTT/TXT, chapters, cut video by transcript, burned-in subtitle themes.
+8. **Teleprompter** - floating script, auto/manual scroll, mirror, hotkeys, hidden from recordings by default.
+9. **Video to Documentation** - steps from real click data, screenshots, Markdown/HTML/PDF/PowerPoint, branding.
+10. **Video Editor Studio** - multi-clip timeline, trim/split/reorder/crop, titles, music, crossfade, MP4/MKV/WebM export, autosave and recovery, non-destructive.
+
+Each module lives in `modules/<name>/` with its own `.pri`. To remove one, comment out its `include()` in `camera.pro`.
+
 ## 4.2.0  (fixes from user feedback)
 
 ### Fixed: screen recording artifacts / "hardware acceleration does nothing"

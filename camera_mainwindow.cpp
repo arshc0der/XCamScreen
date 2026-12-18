@@ -7,6 +7,10 @@
 #include "system_check_dialog.h"
 #include "face_tracker.h"
 #include <QProcess>
+#include <QScrollArea>
+#include "modules/core/animated_svg_icon.h"
+
+void registerStudioModules();            // modules/register_modules.cpp
 #include "preview_overlay.h"
 #include "recordings_dialog.h"
 
@@ -302,6 +306,7 @@ CameraMainWindow::CameraMainWindow(QWidget *parent)
     setupFeatureDocks();
     setupFxDocks();
     setupCaptureEngines();
+    setupStudio();
     updateExportSummary();
     connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &CameraMainWindow::applyIcons);
     connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &CameraMainWindow::applyPreviewBackground);
@@ -563,7 +568,7 @@ void CameraMainWindow::loadSettings()
 
     if (s.contains("window/geometry"))
         restoreGeometry(s.value("window/geometry").toByteArray());
-    if (s.value("window/layoutVersion", 1).toInt() >= 4 && s.contains("window/dockState"))
+    if (s.value("window/layoutVersion", 1).toInt() >= 5 && s.contains("window/dockState"))
         restoreState(s.value("window/dockState").toByteArray());
 
     // Sync menu check-marks with the restored values
@@ -603,7 +608,7 @@ void CameraMainWindow::saveSettings()
     s.setValue("output/prefix",     filePrefix);
     s.setValue("audio/muted",       micMuted);
     s.setValue("window/dockState",  saveState());
-    s.setValue("window/layoutVersion", 4);
+    s.setValue("window/layoutVersion", 5);
     saveFxPrefs();
     s.setValue("recording/autoStop", autoStopMinutes);
     saveScenes();
@@ -1508,7 +1513,14 @@ void CameraMainWindow::setupCamScreenMode()
     camera = new QCamera(cameraDevices.at(camIdx), this);
     pipSession.setCamera(camera);
 
-    if (ui->pip_floating_checkBox->isChecked() && ui->pip_show_checkBox->isChecked()) {
+    // Webcam Studio: the camera is composited INTO the recorded frames, so no bubble window is shown
+    QVideoSink *studioSink = (grabActive && StudioHost::instance().services.webcamSink)
+                                 ? StudioHost::instance().services.webcamSink() : nullptr;
+    if (studioSink) {
+        ui->pip_overlay_widget->hide();
+        pipSession.setVideoOutput(nullptr);
+        pipSession.setVideoSink(studioSink);
+    } else if (ui->pip_floating_checkBox->isChecked() && ui->pip_show_checkBox->isChecked()) {
         ui->pip_overlay_widget->hide();
         showFloatingPip();
     } else {
@@ -1943,6 +1955,7 @@ void CameraMainWindow::beginRecording()
     ui->record_timer_label->show();
     recordTimer->start();
     healthTimer->start();
+    StudioHost::instance().recordingStarted(lastRecordingPath);          // Studio modules (cursor data, audio tracks ...)
     isRecording = true;
     markerCount = 0;
     if (fxActive && fxPipeline)
@@ -2095,6 +2108,8 @@ void CameraMainWindow::finalizeRecording()
                              ? lastRecordingPath
                              : mediaRecorder->actualLocation().toLocalFile();
     lastRecordingPath = path;
+    if (!recordingFailed)
+        StudioHost::instance().recordingFinished(path);                  // Studio modules (metadata, muxing ...)
 
     if (!recordingFailed) {
         const qint64 bytes = QFileInfo(path).size();
@@ -3662,4 +3677,71 @@ void CameraMainWindow::restartApplication()
     QSettings().sync();
     QProcess::startDetached(QCoreApplication::applicationFilePath(), QStringList());
     quitApplication();
+}
+
+
+// =============================================================
+// v5 - Studio: modules, hub, dock and menu
+// =============================================================
+void CameraMainWindow::setupStudio()
+{
+    StudioServices &sv = StudioHost::instance().services;
+    sv.outputDir      = [this]{ return outputDir(); };
+    sv.lastRecording  = [this]{ return lastRecordingPath; };
+    sv.isRecording    = [this]{ return isRecording; };
+    sv.startRecording = [this]{ if (!isRecording && !countdownActive) startRecording(); };
+    sv.stopRecording  = [this]{ if (isRecording) stopRecording(); };
+    sv.toast          = [this](const QString &m, int kind){
+        const QColor cols[] = { kBlue, kGreen, kAmber, kRed };
+        toast(m, cols[qBound(0, kind, 3)]);
+    };
+    sv.grabPipeline   = [this]() -> ScreenGrabPipeline * { return grabPipeline; };
+    sv.refreshSources = [this]{
+        if (!isRecording && !countdownActive)
+            onModeChanged(ui->mode_comboBox->currentIndex());
+    };
+    sv.mainWindow = this;
+
+    registerStudioModules();                                  // every module that is part of the build
+
+    studioHub = new StudioHub();
+    auto openHub = [this]{ studioHub->rebuild(); studioHub->show(); studioHub->raise(); studioHub->activateWindow(); };
+
+    // ---- compact launcher dock (animated icons) ----
+    dockStudio = new QDockWidget("Studio", this);
+    dockStudio->setObjectName("dockStudio");
+    auto *launcher = new StudioLauncher;
+    connect(launcher, &StudioLauncher::openHubRequested, this, openHub);
+    auto *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidget(launcher);
+    dockStudio->setWidget(scroll);
+    dockStudio->setMinimumWidth(280);
+    addDockWidget(Qt::RightDockWidgetArea, dockStudio);
+    tabifyDockWidget(ui->dockQuality, dockStudio);
+    dockStudio->raise();                                      // the Studio tab is the first thing you see
+
+    // ---- button in the Controls dock ----
+    if (auto *lay = qobject_cast<QVBoxLayout *>(ui->dockControlsContents->layout())) {
+        auto *btn = new QPushButton(QIcon(AnimatedSvgIcon::snapshot(":/res/anim/studio.svg", {}, QSize(36, 36))), "Studio Hub");
+        btn->setIconSize(QSize(22, 22));
+        connect(btn, &QPushButton::clicked, this, openHub);
+        lay->insertWidget(0, btn);
+    }
+
+    // ---- Studio menu (before Help) ----
+    QMenuBar *mb = menuBar();
+    QMenu *studio = new QMenu("&Studio", this);
+    QAction *hubAct = studio->addAction("Studio Hub...");
+    hubAct->setShortcut(QKeySequence("Ctrl+Shift+H"));
+    connect(hubAct, &QAction::triggered, this, openHub);
+    studio->addSeparator();
+    for (IStudioModule *m : ModuleRegistry::instance().modules()) {
+        QAction *a = studio->addAction(QIcon(AnimatedSvgIcon::snapshot(m->iconPath(), m->animation(), QSize(32, 32))), m->title());
+        a->setToolTip(m->tagline());
+        connect(a, &QAction::triggered, this, [m]{ m->open(); });
+    }
+    const auto actions = mb->actions();
+    if (actions.isEmpty()) mb->addMenu(studio); else mb->insertMenu(actions.last(), studio);
 }

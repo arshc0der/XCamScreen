@@ -28,6 +28,7 @@
 #include "video_fx.h"
 #include "screen_grab.h"
 #include "dshow_camera.h"
+#include "modules/core/studio_hub.h"
 #include <QPointer>
 #include "settings_dialog.h"
 
@@ -165,6 +166,7 @@ private:
     void refreshDshowCameras();
     void onDshowListed(const QStringList &names);
     void restartApplication();
+    void setupStudio();                 // Studio modules, hub, dock and menu
     qint64 recordedMs() const;          // recording time without paused periods
     GeneralPrefs currentGeneral() const;
 
@@ -270,6 +272,8 @@ private:
     QStringList dshowCameras;                    // DirectShow-only cameras (NVIDIA Broadcast, OBS Virtual Camera...)
     QString ffmpegExe;
     QAction *actClickFx        = nullptr;
+    StudioHub *studioHub       = nullptr;
+    QDockWidget *dockStudio    = nullptr;
     QAction *actHalo           = nullptr;
     QColor  fxColor            = QColor("#1E88E5");
     QString fxImagePath;

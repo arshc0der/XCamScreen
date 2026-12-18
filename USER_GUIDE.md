@@ -48,3 +48,9 @@ They are DirectShow cameras. Install FFmpeg (`winget install Gyan.FFmpeg`), star
 
 **Click effect**
 Recording menu -> *Click Effect* (red ripple where you click) and *Highlight Cursor*. Color and size: Settings -> Capture.
+
+## Setup: the `thirdparty` folder (one time)
+1. Download FFmpeg (https://www.gyan.dev/ffmpeg/builds/ -> *release essentials*) and copy **ffmpeg.exe** into `thirdparty/ffmpeg/`.
+2. Optional: `thirdparty/whisper/` (whisper-cli.exe + ggml-base.bin) for offline transcripts, `thirdparty/rnnoise/` (.rnnn) for AI noise reduction.
+3. Start XCamScreen -> **Studio Hub** (Ctrl+Shift+H) -> the *Tools* panel at the bottom shows what was found.
+Details: `thirdparty/README.md`.

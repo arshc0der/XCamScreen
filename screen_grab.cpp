@@ -13,6 +13,7 @@
 #include <QVideoFrameFormat>
 #include <QVideoFrameInput>
 #include <QVideoSink>
+#include <algorithm>
 #include <cmath>
 
 #ifdef Q_OS_WIN
@@ -79,17 +80,34 @@ void ScreenGrabPipeline::stop()
 // ---------------------------------------------------------------
 // Click detection (Windows: global button state, works in any application)
 // ---------------------------------------------------------------
-void ScreenGrabPipeline::pollClicks(const QPointF &cursorInFrame)
+void ScreenGrabPipeline::addStage(IFrameStage *stage, int order)
+{
+    removeStage(stage);
+    m_stages.append({ order, stage });
+    std::stable_sort(m_stages.begin(), m_stages.end(),
+                     [](const QPair<int, IFrameStage *> &a, const QPair<int, IFrameStage *> &b) { return a.first < b.first; });
+}
+
+void ScreenGrabPipeline::removeStage(IFrameStage *stage)
+{
+    for (int i = m_stages.size() - 1; i >= 0; --i)
+        if (m_stages[i].second == stage)
+            m_stages.removeAt(i);
+}
+
+void ScreenGrabPipeline::pollButtons(FrameContext &ctx)
 {
 #ifdef Q_OS_WIN
     const bool l = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
     const bool r = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
     const bool m = (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0;
-    if ((l && !m_prevLeft) || (r && !m_prevRight) || (m && !m_prevMiddle))
-        m_ripples.append({ cursorInFrame, m_clock.elapsed() });
+    ctx.down[0] = l; ctx.down[1] = r; ctx.down[2] = m;
+    ctx.pressed[0] = l && !m_prevLeft;
+    ctx.pressed[1] = r && !m_prevRight;
+    ctx.pressed[2] = m && !m_prevMiddle;
     m_prevLeft = l; m_prevRight = r; m_prevMiddle = m;
 #else
-    Q_UNUSED(cursorInFrame);
+    Q_UNUSED(ctx);
 #endif
 }
 
@@ -189,9 +207,26 @@ void ScreenGrabPipeline::tick()
     const bool cursorOnThisScreen = geo.contains(gp);
     const double scale = qMax(0.75, double(img.width()) / 1920.0);    // keep effects visible on any size
 
-    if (cursorOnThisScreen) {
-        pollClicks(cursor);
+    FrameContext ctx;
+    ctx.frameSize = img.size();
+    ctx.cursor = cursor;
+    ctx.cursorOnScreen = cursorOnThisScreen;
+    ctx.nowMs = m_clock.elapsed();
+    ctx.scale = scale;
+    ctx.recordMs = (m_sending && m_time) ? m_time() / 1000 : -1;
+    pollButtons(ctx);
+
+    // built-in cursor / click effect (Settings -> Capture) unless the Cursor Studio takes over
+    if (m_builtin && cursorOnThisScreen) {
+        for (int b = 0; b < 3; ++b)
+            if (ctx.pressed[b])
+                m_ripples.append({ cursor, ctx.nowMs });
         drawOverlays(img, cursor, scale);
+    }
+    for (const auto &st : m_stages) {
+        st.second->process(img, ctx);
+        if (img.size() != ctx.frameSize)
+            img = img.scaled(ctx.frameSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);   // stages must keep the size
     }
 
     m_last = img;

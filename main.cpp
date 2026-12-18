@@ -10,7 +10,7 @@ int main(int argc, char *argv[])
 {
     QCoreApplication::setOrganizationName("XCamScreen");
     QCoreApplication::setApplicationName("XCamScreen");
-    QCoreApplication::setApplicationVersion("4.2.0");
+    QCoreApplication::setApplicationVersion("5.1.0");
 
     // Hardware (GPU) video encoding preference. It must be set before Qt Multimedia creates
     // its encoder, so changing it in the app restarts the app.

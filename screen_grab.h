@@ -19,10 +19,34 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QList>
+#include <QPair>
 #include <QPoint>
 #include <QSize>
 #include <QTimer>
 #include <functional>
+
+// ---------------------------------------------------------------
+// Frame stages: small plug-ins that draw into / transform every captured frame.
+// Used by the Cursor, Smart Zoom and Webcam Studio modules.
+// ---------------------------------------------------------------
+struct FrameContext
+{
+    QSize   frameSize;
+    QPointF cursor;                         // position in frame pixels
+    bool    cursorOnScreen = false;
+    qint64  nowMs = 0;                      // capture clock
+    qint64  recordMs = -1;                  // recording time in ms; -1 when not recording / paused
+    double  scale = 1.0;                    // 1.0 at 1080p width
+    bool    down[3]    = { false, false, false };    // left, right, middle button held
+    bool    pressed[3] = { false, false, false };    // button went down in this frame
+};
+
+class IFrameStage
+{
+public:
+    virtual ~IFrameStage() = default;
+    virtual void process(QImage &frame, const FrameContext &ctx) = 0;   // must keep the image size
+};
 
 class QMediaCaptureSession;
 class QScreen;
@@ -51,6 +75,9 @@ public:
     bool isActive() const { return m_active; }
 
     void setOptions(const GrabOptions &o) { m_options = o; }
+    void addStage(IFrameStage *stage, int order);       // lower order runs first (cursor 10, zoom 100, webcam 200)
+    void removeStage(IFrameStage *stage);
+    void setBuiltinOverlays(bool on) { m_builtin = on; }   // simple cursor / click effect of Settings -> Capture
     void setFps(int fps);
     void setSending(bool on)              { m_sending = on; }
     void setTimeSource(std::function<qint64()> f) { m_time = std::move(f); }
@@ -66,7 +93,7 @@ private slots:
 private:
     struct Ripple { QPointF pos; qint64 startMs; };
 
-    void pollClicks(const QPointF &cursorInFrame);
+    void pollButtons(FrameContext &ctx);
     void drawOverlays(QImage &img, const QPointF &cursor, double scale);
 
     QTimer   m_timer;
@@ -79,6 +106,8 @@ private:
     std::function<qint64()> m_time;
     QElapsedTimer m_clock;
     QList<Ripple> m_ripples;
+    QList<QPair<int, IFrameStage *>> m_stages;
+    bool     m_builtin = true;
     QImage   m_last;
     bool     m_active = false, m_sending = false;
     bool     m_prevLeft = false, m_prevRight = false, m_prevMiddle = false;
